@@ -1,6 +1,8 @@
+import Foundation
 import HegelTesting
 import Testing
-import SparkleUI
+
+@testable import SparkleUI
 
 @Suite(.hegel)
 struct ReleaseNotesProperties {
@@ -117,6 +119,92 @@ struct ReleaseNotesProperties {
             #expect(notes.sections.allSatisfy { $0.title != nil || !$0.items.isEmpty })
         }
     }
+
+    /// A line that is almost a heading or a list item, such as `#Fixes`,
+    /// `####### Fixes`, `-Fixes` or `1) Fixes`, is an item with all of its
+    /// text.
+    @Test
+    func nearMissLinesAreItems() throws {
+        try property { tc in
+            let text = try tc.draw(.plainText, named: "text")
+            let line = try tc.draw(
+                .element(of: [
+                    "#\(text)", "####### \(text)", "-\(text)", "*\(text)", "•\(text)", "1\(text)",
+                    "1) \(text)", "1.\(text)", "a. \(text)", "١. \(text)",
+                ]),
+                named: "line"
+            )
+            #expect(
+                ReleaseNotes(markdown: line)
+                    == ReleaseNotes(title: nil, sections: [.init(title: nil, items: [line])])
+            )
+        }
+    }
+
+    /// Notes read the same with any line end: LF, CRLF, CR, or any other
+    /// character that ends a line.
+    @Test
+    func lineEndsDoNotChangeNotes() throws {
+        try property { tc in
+            let lines = try tc.draw(.array(of: .markdownLine, count: 0...12), named: "lines")
+            let end = try tc.draw(
+                .element(of: ["\r\n", "\r", "\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}"]),
+                named: "line end"
+            )
+            #expect(
+                ReleaseNotes(markdown: lines.joined(separator: end))
+                    == ReleaseNotes(markdown: lines.joined(separator: "\n"))
+            )
+        }
+    }
+
+    /// A line that is only a heading's marks or a list marker, such as `##`,
+    /// `- ` or `1.`, is not a line of the notes: the notes read the same
+    /// without it.
+    @Test
+    func bareMarkersAreNotLines() throws {
+        try property(reaching: ["bare marker"]) { tc in
+            let lines = try tc.draw(.array(of: .markdownLine, count: 0...10), named: "lines")
+            let marker = Gen<String>.element(of: [
+                "-", "- ", "*", "+ ", "•", "1.", "12. ", "#", "## ", "###\t", "  - ", "\t1.",
+            ])
+            let inserts = try tc.draw(
+                .array(of: Hegel.zip(.int(in: 0...10), marker), count: 0...4),
+                named: "inserted markers"
+            )
+            var marked = lines
+            for (index, marker) in inserts {
+                marked.insert(marker, at: min(index, marked.count))
+            }
+            if !inserts.isEmpty { try tc.event("bare marker") }
+            #expect(
+                ReleaseNotes(markdown: marked.joined(separator: "\n"))
+                    == ReleaseNotes(markdown: lines.joined(separator: "\n"))
+            )
+        }
+    }
+
+    /// A heading reads the same with a tab after its marks as with a space,
+    /// as a list item does.
+    @Test
+    func headingsReadTheSameWithATab() throws {
+        try property(reaching: ["heading"]) { tc in
+            let notes = try tc.draw(.releaseNotes, named: "notes")
+            let tab = try tc.draw(.bool(), named: "tab")
+            func written(_ gap: String) -> String {
+                ([notes.title.map { "#\(gap)\($0)" }].compactMap { $0 }
+                    + notes.sections.flatMap { section in
+                        [section.title.map { "##\(gap)\($0)" }].compactMap { $0 }
+                            + section.items.map { "- \($0)" }
+                    })
+                    .joined(separator: "\n")
+            }
+            if notes.title != nil || notes.sections.contains(where: { $0.title != nil }) {
+                try tc.event("heading")
+            }
+            #expect(ReleaseNotes(markdown: written(tab ? "\t" : " ")) == notes)
+        }
+    }
 }
 
 @Suite
@@ -193,6 +281,22 @@ struct ReleaseNotesExamples {
     }
 }
 
+/// `text` as a line that the reader keeps as it is: no line break, and no
+/// white space at its ends. A space before or after it stays a character of
+/// its own: the line does not start with a combining accent, which joins the
+/// space of a list marker, or end with a character that joins the space
+/// after it. "x" when no text is left.
+private func tidyLine(_ text: String) -> String {
+    var line = Substring(String(text.filter { !$0.isNewline }))
+    while let first = line.first, first.isWhitespace || (" " + line).count != line.count + 1 {
+        line = line.dropFirst()
+    }
+    while let last = line.last, last.isWhitespace || (line + " ").count != line.count + 1 {
+        line = line.dropLast()
+    }
+    return line.isEmpty ? "x" : String(line)
+}
+
 /// The places where an item can go on to a second line: a single space with
 /// a letter after it and no white space before it.
 private func continuationSplits(_ item: String) -> [String.Index] {
@@ -217,17 +321,30 @@ extension Gen where Value == String {
                 "1. one", "two  spaces", "the app's menu", "Settings → Privacy & Security",
             ]),
             .string(count: 1...24)
-        ).map { text in
-            var line = Substring(String(text.filter { !$0.isNewline }))
-            while let first = line.first, first.isWhitespace || (" " + line).count != line.count + 1
-            {
-                line = line.dropFirst()
-            }
-            while let last = line.last, last.isWhitespace || (line + " ").count != line.count + 1 {
-                line = line.dropLast()
-            }
-            return line.isEmpty ? "x" : String(line)
-        }
+        ).map(tidyLine)
+    }
+
+    /// A line with no Markdown and no line break in it, and no white space
+    /// at its ends. A run of spaces is one space, as HTML shows it.
+    static var plainText: Gen<String> {
+        Gen.string(
+            of: Alphabet(
+                excludedCategories: ["Cc", "Cs", "Co", "Cn", "Zl", "Zp"],
+                excludedCharacters: "\\`*_[]()<>!#&~|-+.:="
+            ),
+            count: 1...20
+        ).map { tidyLine($0.split(separator: " ").joined(separator: " ")) }
+    }
+
+    /// Lines of notes, as `markdownLine` gives them.
+    static var markdownText: Gen<String> {
+        Gen<[String]>.array(of: .markdownLine, count: 0...12).map { $0.joined(separator: "\n") }
+    }
+
+    /// Text in characters that Latin-1, Windows-1252 and Mac OS Roman all
+    /// have, with headings, list markers and line breaks.
+    static var westernText: Gen<String> {
+        Gen.string(of: .characters("abcxyzABCXYZ 0129#-*.,:éüñ©\n\t"), count: 0...60)
     }
 
     /// A line as it can be in notes: a heading, a list item, text or blank.

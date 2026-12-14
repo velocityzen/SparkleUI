@@ -81,17 +81,31 @@ public enum UpdateState: Equatable, Sendable {
         switch self {
             case .downloading(_, let received, let expected?) where expected > 0:
                 min(Double(received) / Double(expected), 1)
-            case .preparing(_, let progress):
-                progress
+            case .preparing(_, let progress?) where !progress.isNaN:
+                min(max(progress, 0), 1)
             default:
                 nil
+        }
+    }
+
+    /// The progress in whole percent, rounded down, when it is known: 29
+    /// of 100 bytes is 29%. A Double does not give that, because
+    /// 29.0 / 100 * 100 is 28.999….
+    var percent: Int? {
+        switch self {
+            case .downloading(_, let received, let expected?) where expected > 0:
+                let share = min(received, expected).multipliedFullWidth(by: 100)
+                return Int(expected.dividingFullWidth(share).quotient)
+            default:
+                // Within a billionth of a percent, as a decimal reads.
+                return progress.map { Int(($0 * 100 + 1e-9).rounded(.down)) }
         }
     }
 
     /// A short line for the step, for a pill or a menu item, such as
     /// "Update Available: 1.2.1".
     public var summary: String {
-        let percent = progress.map { " \(Int(($0 * 100).rounded(.down)))%" } ?? ""
+        let percent = percent.map { " \($0)%" } ?? ""
         switch self {
             case .idle:
                 return ""

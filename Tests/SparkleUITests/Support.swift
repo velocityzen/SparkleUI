@@ -11,11 +11,17 @@ final class Run {
     let answers = Answers()
     private(set) var urls: [URL] = []
     private(set) var checks = 0
+    /// The calls that open the details window, true, and close it, false.
+    private(set) var windowCalls: [Bool] = []
+    /// The events that Sparkle sends from inside its replies, one for each
+    /// answer that `Updates` gives, as Sparkle can.
+    var callbacks: [Event] = []
 
     init(presentation: Updates.Presentation) {
         updates = Updates(presentation: presentation, appName: "My App", currentVersion: "1.2.0")
         updates.openURL = { [unowned self] in urls.append($0) }
         updates.startCheck = { [unowned self] in checks += 1 }
+        updates.presentWindow = { [unowned self] in windowCalls.append($0) }
     }
 
     /// A call from Sparkle, or an action of the user.
@@ -139,7 +145,7 @@ final class Run {
         }
         switch event {
             case .notes:
-                updates.notesArrived(ReleaseNotes(markdown: "- Fixes"))
+                updates.notesArrived(Self.notes)
             case .downloadExpected(let length):
                 updates.downloadExpected(length)
             case .downloadReceived(let length):
@@ -174,7 +180,12 @@ final class Run {
     /// answer when it comes. False for any other event.
     private func applyWaiting(_ event: Event) -> Bool {
         let call = answers.make()
-        let record: (String) -> Void = { [answers] in answers.record(call, $0) }
+        let record: (String) -> Void = { [answers, unowned self] in
+            answers.record(call, $0)
+            if !callbacks.isEmpty {
+                apply(callbacks.removeFirst())
+            }
+        }
         switch event {
             case .permission:
                 updates.askPermission { record($0 ? "true" : "false") }
@@ -228,6 +239,19 @@ final class Run {
             case .readyToRestart: [.later, .install]
             case .upToDate, .failed: [.dismiss]
             case .idle, .preparing, .installing: []
+        }
+    }
+
+    /// The kind of answer that waits, for comparing two runs.
+    static func kind(_ pending: Updates.Pending?) -> String {
+        switch pending {
+            case nil: "none"
+            case .permission: "permission"
+            case .cancel: "cancel"
+            case .choice: "choice"
+            case .restart: "restart"
+            case .acknowledgement: "acknowledgement"
+            case .preview: "preview"
         }
     }
 
@@ -306,6 +330,9 @@ extension Run {
         .element(of: [0, 1, .max, .max - 1]),
         .integer(in: 0...10_000_000)
     )
+
+    /// The notes that arrive from a release's notes link.
+    static let notes = ReleaseNotes(markdown: "- Fixes")
 
     /// A generator for each kind of event. With `userAsks` false, none that
     /// the user makes to see an update.

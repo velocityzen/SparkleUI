@@ -186,4 +186,41 @@ struct UpdatesProperties {
             }
         }
     }
+
+    /// Check for Updates… starts one check with Sparkle, and nothing else
+    /// starts one. While an update is ready, it shows the update instead.
+    @Test
+    func checkForUpdatesStartsOneCheck() throws {
+        try property(reaching: ["check started", "ready update shown"]) { tc in
+            let run = Run(
+                presentation: try tc.draw(.element(of: [.window, .menuBar]), named: "presentation")
+            )
+            let events = try run.policy(userAsks: true, tc)
+            let steps = try tc.draw(.int(in: 0...40), named: "steps")
+            for _ in 0..<steps {
+                // The user checks more often than in a mix of every event,
+                // also while an update is ready.
+                let event = try tc.draw(
+                    .oneOf(run.next(events), .just(.checkForUpdates)),
+                    named: "event"
+                )
+                let state = run.updates.state
+                let checks = run.checks
+                run.apply(event)
+
+                guard case .checkForUpdates = event else {
+                    #expect(run.checks == checks, "\(event) started a check")
+                    continue
+                }
+                if case .readyToRestart = state {
+                    try tc.event("ready update shown")
+                    #expect(run.checks == checks, "a check started while an update is ready")
+                    #expect(run.updates.state == state)
+                } else {
+                    try tc.event("check started")
+                    #expect(run.checks == checks + 1)
+                }
+            }
+        }
+    }
 }

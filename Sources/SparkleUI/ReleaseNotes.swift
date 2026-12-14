@@ -2,12 +2,14 @@
 /// each a `## ` heading and its list items.
 ///
 /// A heading of any other level starts a section too, as does a `# ` heading
-/// after the first line of the notes. A list item starts with `-`, `*`, `+`,
-/// `•` or a number and a period, then a space or a tab.
+/// after the first line of the notes. A space or a tab follows the marks of a
+/// heading. A list item starts with `-`, `*`, `+`, `•` or a number and a
+/// period, then a space or a tab.
 ///
 /// The reader is lenient, because the notes come from a feed on the
 /// internet. A line that is not a heading or a list item is an item too, and
-/// an indented line without a list marker continues the item before it. Items
+/// an indented line without a list marker continues the item before it. A
+/// heading or a list marker with no text is not a line of the notes. Items
 /// before the first `## ` heading are in a section with no title. The items
 /// keep their inline Markdown, such as `code` and links.
 public struct ReleaseNotes: Equatable, Sendable {
@@ -36,7 +38,7 @@ public struct ReleaseNotes: Equatable, Sendable {
         for rawLine in markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         {
             let line = rawLine.trimmingWhitespace()
-            guard !line.isEmpty else { continue }
+            guard !line.isEmpty, !line.isBareMarker else { continue }
 
             if let (level, text) = line.heading {
                 if level == 1, title == nil, sections.isEmpty {
@@ -69,15 +71,38 @@ extension Substring {
 extension String {
     /// The level and the text of a heading, such as `## Fixes`, if it has text.
     fileprivate var heading: (level: Int, text: String)? {
-        let level = prefix(while: { $0 == "#" }).count
-        guard (1...6).contains(level), dropFirst(level).first == " " else { return nil }
-        let text = dropFirst(level).trimmingWhitespace()
+        guard let (level, rest) = headingMarks else { return nil }
+        let text = rest.trimmingWhitespace()
         return text.isEmpty ? nil : (level, text)
     }
 
     /// The text of a list item, such as `- Fixes`, `• Fixes` or `1. Fixes`, if
     /// it has text.
     fileprivate var listItem: String? {
+        guard let rest = afterListMarker else { return nil }
+        let text = rest.trimmingWhitespace()
+        return text.isEmpty ? nil : text
+    }
+
+    /// Whether the line, with no white space at its ends, is a heading's
+    /// marks or a list marker with no text, such as `##` or `-`.
+    fileprivate var isBareMarker: Bool {
+        headingMarks?.rest.isEmpty == true || afterListMarker?.isEmpty == true
+    }
+
+    /// The level of a heading's marks, and what follows them: nothing, or
+    /// a space or a tab and the rest of the line.
+    private var headingMarks: (level: Int, rest: Substring)? {
+        let level = prefix(while: { $0 == "#" }).count
+        let rest = dropFirst(level)
+        guard (1...6).contains(level), rest.isEmpty || rest.first == " " || rest.first == "\t"
+        else { return nil }
+        return (level, rest)
+    }
+
+    /// What follows a list marker: nothing, or a space or a tab and the rest
+    /// of the line.
+    private var afterListMarker: Substring? {
         var rest = Substring(self)
         if let first = rest.first, "-*+•".contains(first) {
             rest = rest.dropFirst()
@@ -86,8 +111,7 @@ extension String {
             guard !digits.isEmpty, rest.dropFirst(digits.count).first == "." else { return nil }
             rest = rest.dropFirst(digits.count + 1)
         }
-        guard rest.first == " " || rest.first == "\t" else { return nil }
-        let text = rest.trimmingWhitespace()
-        return text.isEmpty ? nil : text
+        guard rest.isEmpty || rest.first == " " || rest.first == "\t" else { return nil }
+        return rest
     }
 }

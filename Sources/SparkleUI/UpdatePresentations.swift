@@ -149,33 +149,51 @@ enum MenuBarShine {
             }
 
             if let sweep {
-                let light =
-                    isDark
-                    ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.95)
-                    : CGColor(srgbRed: 1, green: 0.86, blue: 0.3, alpha: 0.95)
-                let clear = light.copy(alpha: 0) ?? light
-                // The band moves from beyond the left edge to beyond the
-                // right edge, at a slant.
-                let width = rect.width * 0.5
-                let left = rect.minX - width + sweep * (rect.width + width)
-                if let band = CGGradient(
-                    colorsSpace: nil,
-                    colors: [clear, light, clear] as CFArray,
-                    locations: [0, 0.5, 1]
-                ) {
-                    context.drawLinearGradient(
-                        band,
-                        start: CGPoint(x: left, y: rect.minY),
-                        end: CGPoint(x: left + width, y: rect.maxY),
-                        options: []
-                    )
-                }
+                drawBand(at: sweep, in: rect, context: context, isDark: isDark)
             }
             return true
         }
         image.isTemplate = false
         image.accessibilityDescription = icon.accessibilityDescription
         return image
+    }
+
+    /// Draws the band of light at `sweep`. The band leans to the right, by
+    /// half the height of `rect` from its bottom to its top. It moves from
+    /// beyond the left edge, at 0, to beyond the right edge, at 1.
+    private static func drawBand(
+        at sweep: Double,
+        in rect: CGRect,
+        context: CGContext,
+        isDark: Bool
+    ) {
+        let light =
+            isDark
+            ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.95)
+            : CGColor(srgbRed: 1, green: 0.86, blue: 0.3, alpha: 0.95)
+        let clear = light.copy(alpha: 0) ?? light
+        guard
+            let band = CGGradient(
+                colorsSpace: nil,
+                colors: [clear, light, clear] as CFArray,
+                locations: [0, 0.5, 1]
+            )
+        else { return }
+
+        let width = rect.width * 0.5
+        let slope = 0.5
+        let lean = rect.height * slope
+        let left = rect.minX - width - lean + sweep * (rect.width + width + lean)
+        // A gradient paints lines at a right angle to its axis. The axis is
+        // at a right angle to the band's edges, and its length makes each
+        // row of `rect` cross the band over `width`.
+        let length = width / (1 + slope * slope)
+        context.drawLinearGradient(
+            band,
+            start: CGPoint(x: left, y: rect.minY),
+            end: CGPoint(x: left + length, y: rect.minY - slope * length),
+            options: []
+        )
     }
 }
 
@@ -238,19 +256,7 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
 
     /// Gives the window's content `size`, with the window's top edge in place.
     func fit(_ size: CGSize) {
-        guard let window, size.width >= 1, size.height >= 1 else { return }
-        let content = window.contentRect(forFrameRect: window.frame)
-        guard abs(content.width - size.width) >= 1 || abs(content.height - size.height) >= 1 else {
-            return
-        }
-        let size = CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
-        var frame = window.frameRect(forContentRect: CGRect(origin: content.origin, size: size))
-        frame.origin.y = window.frame.maxY - frame.height
-        if window.isVisible {
-            window.animator().setFrame(frame, display: true)
-        } else {
-            window.setFrame(frame, display: false)
-        }
+        window?.fitContent(to: size)
     }
 
     func hide() {
@@ -262,5 +268,29 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
         // The user closed it. `Updates` hides it, through `hide()`.
         updates?.detailsClosed()
         return false
+    }
+}
+
+extension NSWindow {
+    /// Gives the window's content `size`, rounded up to whole points, with
+    /// the window's top-left corner in place. A size within a point of the
+    /// content's size, less than a point wide or high, or not finite,
+    /// changes nothing. A window on screen animates the change.
+    func fitContent(to size: CGSize) {
+        guard size.width >= 1, size.height >= 1, size.width.isFinite, size.height.isFinite else {
+            return
+        }
+        let content = contentRect(forFrameRect: frame)
+        guard abs(content.width - size.width) >= 1 || abs(content.height - size.height) >= 1 else {
+            return
+        }
+        let size = CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+        var fitted = frameRect(forContentRect: CGRect(origin: content.origin, size: size))
+        fitted.origin.y = frame.maxY - fitted.height
+        if isVisible {
+            animator().setFrame(fitted, display: true)
+        } else {
+            setFrame(fitted, display: false)
+        }
     }
 }

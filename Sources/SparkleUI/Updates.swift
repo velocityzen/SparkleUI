@@ -146,7 +146,13 @@ public final class Updates {
             showDetails()
             return
         }
-        userAsked = true
+        // While no update goes on, Sparkle shows the check that it starts,
+        // through `startChecking`. A check that Sparkle does not start
+        // leaves no request behind, for a step that Sparkle starts later
+        // on its own.
+        if state != .idle {
+            userAsked = true
+        }
         startCheck()
     }
 
@@ -205,7 +211,9 @@ public final class Updates {
                 answer(.idle) { reply(.skip) }
 
             case (.learnMore, .choice(let reply)):
-                guard case .available(let release, _) = state else { return }
+                guard case .available(let release, _) = state, release.isInformationOnly else {
+                    return
+                }
                 answer(.idle) {
                     if let url = release.infoURL {
                         openURL(url)
@@ -324,17 +332,19 @@ public final class Updates {
     /// Sweeps light over the menu bar icon three times. The icon keeps its
     /// color after that, while the update waits.
     private func startShine() {
+        // The task checks for cancellation before each change of the sweep:
+        // `refresh` can cancel it before it first runs.
         shine = Task { [weak self] in
             let frames = 36
             for _ in 0..<3 {
                 for frame in 0...frames {
+                    guard !Task.isCancelled else { return }
                     self?.shineSweep = Double(frame) / Double(frames)
                     try? await Task.sleep(for: .milliseconds(30))
-                    guard !Task.isCancelled else { return }
                 }
+                guard !Task.isCancelled else { return }
                 self?.shineSweep = nil
                 try? await Task.sleep(for: .milliseconds(600))
-                guard !Task.isCancelled else { return }
             }
         }
     }

@@ -60,9 +60,10 @@ extension Updates {
         move(to: .preparing(knownRelease, progress: nil), pending: nil)
     }
 
+    /// Progress that is not a number keeps the progress that is known.
     func preparingProgress(_ progress: Double) {
-        guard case .preparing(let release, _) = state else { return }
-        state = .preparing(release, progress: progress.isNaN ? nil : min(max(progress, 0), 1))
+        guard case .preparing(let release, let known) = state else { return }
+        state = .preparing(release, progress: progress.isNaN ? known : min(max(progress, 0), 1))
     }
 
     /// The update is ready. If the user chose to install it, the app restarts
