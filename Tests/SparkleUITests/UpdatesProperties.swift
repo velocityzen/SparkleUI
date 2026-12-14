@@ -39,10 +39,6 @@ struct UpdatesProperties {
                     Run.agree(run.updates.state, run.updates.pending),
                     "the state and the answer disagree"
                 )
-                if let progress = run.updates.state.progress {
-                    #expect((0...1).contains(progress))
-                }
-
                 switch event {
                     case .perform(let action):
                         try checkAnswer(to: action, step, new, run, tc)
@@ -179,8 +175,13 @@ struct UpdatesProperties {
             let steps = try tc.draw(.int(in: 0...30), named: "steps")
             for _ in 0..<steps {
                 run.apply(try tc.draw(run.next(events), named: "event"))
-                let shines =
-                    run.updates.presentation == .menuBar && run.updates.state.needsAttention
+                // An update, or a question, waits for the user.
+                let waits =
+                    switch run.updates.state {
+                        case .permission, .available, .readyToRestart: true
+                        default: false
+                    }
+                let shines = run.updates.presentation == .menuBar && waits
                 if shines { try tc.event("shines") }
                 #expect(run.updates.isShining == shines)
             }

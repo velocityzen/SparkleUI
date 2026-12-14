@@ -177,11 +177,7 @@ struct UpdateAnswerProperties {
                 presentation: try tc.draw(.element(of: [.window, .menuBar]), named: "presentation")
             )
             let events = try run.policy(userAsks: true, tc)
-            let callback = Gen<Run.Event>.oneOf(
-                .element(of: [.dismissed, .startChecking, .downloadStarted, .readyToInstall]),
-                Gen<UpdateAction>.allCases.map { .perform($0) },
-                Run.releases.map { .found($0, isDownloaded: false, userInitiated: false) }
-            )
+            let callback = Gen<Run.Event>.oneOf(Run.kinds(userAsks: true))
             run.callbacks = try tc.draw(.array(of: callback, count: 0...8), named: "callbacks")
             let callbacks = run.callbacks.count
             let steps = try tc.draw(.int(in: 0...40), named: "steps")

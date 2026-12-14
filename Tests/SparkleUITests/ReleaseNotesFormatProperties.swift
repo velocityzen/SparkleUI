@@ -9,7 +9,7 @@ import Testing
 @MainActor
 struct HTMLReleaseNotesProperties {
     /// A list reads the same items in HTML as in Markdown, also when it is
-    /// numbered and when it has lists in its items.
+    /// numbered and when it has lists in its items, down to three levels.
     @Test
     func htmlListsReadAsTheirMarkdown() throws {
         try property(
@@ -17,13 +17,33 @@ struct HTMLReleaseNotesProperties {
                 // The HTML reader writes a numbered item as "\t1\t0".
                 ["list": NotesList(isNumbered: true, items: [.init(text: "0", items: [])])],
                 // It writes an item of a list in a list as "\t◦\tb".
-                ["list": NotesList(isNumbered: false, items: [.init(text: "a", items: ["b"])])],
+                [
+                    "list": NotesList(
+                        isNumbered: false,
+                        items: [.init(text: "a", items: [.init(text: "b", items: [])])]
+                    )
+                ],
+                // And one a level deeper as "\t▪\tc".
+                [
+                    "list": NotesList(
+                        isNumbered: false,
+                        items: [
+                            .init(
+                                text: "a",
+                                items: [.init(text: "b", items: [.init(text: "c", items: [])])]
+                            )
+                        ]
+                    )
+                ],
             ],
-            reaching: ["numbered", "list in a list"]
+            reaching: ["numbered", "list in a list", "three levels"]
         ) { tc in
             let list = try tc.draw(.htmlList, named: "list")
             if list.isNumbered { try tc.event("numbered") }
             if list.items.contains(where: { !$0.items.isEmpty }) { try tc.event("list in a list") }
+            if list.items.contains(where: { $0.items.contains { !$0.items.isEmpty } }) {
+                try tc.event("three levels")
+            }
             #expect(
                 ReleaseNotes(list.html, format: "html") == ReleaseNotes(markdown: list.markdown)
             )
@@ -218,14 +238,19 @@ struct PageReleaseNotesProperties {
     func pageNotesReadInTheirEncoding() throws {
         try property(reaching: ["named encoding", "UTF-8 by default", "byte order mark"]) { tc in
             let (name, encoding) = try tc.draw(.element(of: Self.encodings), named: "encoding")
-            let isUnicode = [.utf8, .utf16, .utf16LittleEndian, .utf16BigEndian].contains(encoding)
+            let isUnicode = [
+                .utf8, .utf16, .utf16LittleEndian, .utf16BigEndian, .utf32, .utf32LittleEndian,
+                .utf32BigEndian,
+            ]
+            .contains(encoding)
             let text = try tc.draw(isUnicode ? .markdownText : .westernText, named: "text")
-            try tc.assume(!text.isEmpty)
             var data = try #require(text.data(using: encoding))
-            // Swift writes `.utf16` with a mark, and the others without.
+            // Swift writes `.utf16` and `.utf32` with a mark, and the others
+            // without.
             let marks: [String.Encoding: [UInt8]] = [
                 .utf8: [0xEF, 0xBB, 0xBF], .utf16LittleEndian: [0xFF, 0xFE],
-                .utf16BigEndian: [0xFE, 0xFF],
+                .utf16BigEndian: [0xFE, 0xFF], .utf32LittleEndian: [0xFF, 0xFE, 0, 0],
+                .utf32BigEndian: [0, 0, 0xFE, 0xFF],
             ]
             if let mark = marks[encoding],
                 try tc.draw(.bool(probability: 0.3), named: "byte order mark")
@@ -283,30 +308,8 @@ struct PageReleaseNotesProperties {
         ("utf-8", .utf8), ("UTF-8", .utf8), ("utf-16", .utf16), ("utf-16le", .utf16LittleEndian),
         ("utf-16be", .utf16BigEndian), ("iso-8859-1", .isoLatin1), ("windows-1252", .windowsCP1252),
         ("macintosh", .macOSRoman), (nil, .utf8), ("no-such-charset", .utf8), ("", .utf8),
+        ("utf-32", .utf32), ("utf-32le", .utf32LittleEndian), ("utf-32be", .utf32BigEndian),
     ]
-}
-
-/// The items of release notes as the details show them.
-@Suite(.hegel)
-@MainActor
-struct ReleaseNotesViewProperties {
-    /// An item with no Markdown in it shows as its text, white space and all.
-    @Test
-    func plainItemsShowAsTheirText() throws {
-        try property { tc in
-            let item = try tc.draw(.plainText, named: "item")
-            #expect(String(ReleaseNotesView.inlineMarkdown(item).characters) == item)
-        }
-    }
-
-    /// An item in backticks shows as its text, without the backticks.
-    @Test
-    func codeShowsAsItsText() throws {
-        try property { tc in
-            let code = try tc.draw(.plainText, named: "code")
-            #expect(String(ReleaseNotesView.inlineMarkdown("`\(code)`").characters) == code)
-        }
-    }
 }
 
 /// A list in release notes, with lists in some of its items, written as HTML
@@ -314,31 +317,39 @@ struct ReleaseNotesViewProperties {
 struct NotesList: Sendable {
     struct Item: Sendable {
         var text: String
-        var items: [String]
+        var items: [Item]
     }
 
     var isNumbered: Bool
     var items: [Item]
 
     var html: String {
-        func item(_ text: String) -> String {
-            "<li>"
-                + text.replacing("&", with: "&amp;").replacing("<", with: "&lt;")
-                .replacing(">", with: "&gt;")
+        func escaped(_ text: String) -> String {
+            text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(
+                ">",
+                with: "&gt;"
+            )
         }
-        let tag = isNumbered ? "ol" : "ul"
-        let items = items.map { entry in
-            let list = entry.items.isEmpty ? "" : "<ul>\(entry.items.map(item).joined())</ul>"
-            return item(entry.text) + list + "</li>"
+        func list(_ items: [Item], tag: String) -> String {
+            let entries = items.map { item in
+                "<li>" + escaped(item.text)
+                    + (item.items.isEmpty ? "" : list(item.items, tag: "ul")) + "</li>"
+            }
+            return "<\(tag)>\(entries.joined())</\(tag)>"
         }
-        return "<\(tag)>\(items.joined())</\(tag)>"
+        return list(items, tag: isNumbered ? "ol" : "ul")
     }
 
     var markdown: String {
-        items.enumerated()
-            .flatMap { index, entry in
-                ["\(isNumbered ? "\(index + 1)." : "-") \(entry.text)"]
-                    + entry.items.map { "  - \($0)" }
+        func lines(_ items: [Item], depth: Int) -> [String] {
+            items.flatMap { item in
+                ["\(String(repeating: "  ", count: depth))- \(item.text)"]
+                    + lines(item.items, depth: depth + 1)
+            }
+        }
+        return items.enumerated()
+            .flatMap { index, item in
+                ["\(isNumbered ? "\(index + 1)." : "-") \(item.text)"] + lines(item.items, depth: 1)
             }
             .joined(separator: "\n")
     }
@@ -346,12 +357,20 @@ struct NotesList: Sendable {
 
 extension Gen where Value == NotesList {
     static var htmlList: Gen<NotesList> {
-        let item = Gen<String>.plainText.zip(
-            Gen<[String]>.oneOf(.just([]), .array(of: .plainText, count: 1...3))
-        ) { NotesList.Item(text: $0, items: $1) }
-        return Gen<Bool>.bool(probability: 0.3).zip(.array(of: item, count: 1...5)) {
+        Gen<Bool>.bool(probability: 0.3).zip(.array(of: .notesItem(levels: 3), count: 1...5)) {
             NotesList(isNumbered: $0, items: $1)
         }
+    }
+}
+
+extension Gen where Value == NotesList.Item {
+    /// An item of a list, with a list in it in some cases: `levels` levels
+    /// of lists at most, with this item's list as the first.
+    static func notesItem(levels: Int) -> Gen<NotesList.Item> {
+        let items: Gen<[NotesList.Item]> =
+            levels > 1
+            ? .oneOf(.just([]), .array(of: notesItem(levels: levels - 1), count: 1...3)) : .just([])
+        return Gen<String>.plainText.zip(items) { NotesList.Item(text: $0, items: $1) }
     }
 }
 

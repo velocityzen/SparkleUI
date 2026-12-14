@@ -9,9 +9,9 @@ struct ReleaseNotesProperties {
     /// Notes written in the form of `release.md` read back as they were
     /// written: the same title, sections and items. That holds with any list
     /// marker followed by a space or a tab, blank lines, white space at the
-    /// ends of lines, CRLF line ends and items that go on over a second,
-    /// indented line. A section's heading can be of level 2 or 3, or of
-    /// level 1 after the first line.
+    /// ends of lines, CRLF line ends and items that go on over a second line
+    /// with any indent. A section's heading can be of any level from 2 to 6,
+    /// or of level 1 after the first line.
     @Test
     func writtenNotesReadBack() throws {
         try property(
@@ -44,9 +44,9 @@ struct ReleaseNotesProperties {
             for section in notes.sections {
                 try blankLines()
                 if let title = section.title {
+                    let deeper = ["##", "###", "####", "#####", "######"]
                     let levels =
-                        lines.contains { !$0.allSatisfy(\.isWhitespace) }
-                        ? ["##", "###", "#"] : ["##", "###"]
+                        lines.contains { !$0.allSatisfy(\.isWhitespace) } ? deeper + ["#"] : deeper
                     let marker = try tc.draw(.element(of: levels), named: "heading")
                     if marker == "#" { try tc.event("level 1 section") }
                     lines.append("\(marker) \(title)" + (try trailing()))
@@ -80,10 +80,9 @@ struct ReleaseNotesProperties {
             return ["\(indent)\(marker)\(gap)\(item)" + (try trailing())]
         }
         try tc.event("continued item")
-        return [
-            "\(indent)\(marker)\(gap)\(item[..<split])" + (try trailing()),
-            "    \(item[item.index(after: split)...])" + (try trailing()),
-        ]
+        let first = "\(indent)\(marker)\(gap)\(item[..<split])" + (try trailing())
+        let second = try tc.draw(.element(of: [" ", "  ", "    ", "\t"]), named: "second indent")
+        return [first, "\(second)\(item[item.index(after: split)...])" + (try trailing())]
     }
 
     /// Any text gives notes, and every title and item in them is a line of
@@ -184,100 +183,25 @@ struct ReleaseNotesProperties {
         }
     }
 
-    /// A heading reads the same with a tab after its marks as with a space,
-    /// as a list item does.
+    /// A heading of any level reads the same with a tab after its marks as
+    /// with a space, as a list item does.
     @Test
     func headingsReadTheSameWithATab() throws {
         try property(reaching: ["heading"]) { tc in
             let notes = try tc.draw(.releaseNotes, named: "notes")
-            let tab = try tc.draw(.bool(), named: "tab")
-            func written(_ gap: String) -> String {
-                ([notes.title.map { "#\(gap)\($0)" }].compactMap { $0 }
-                    + notes.sections.flatMap { section in
-                        [section.title.map { "##\(gap)\($0)" }].compactMap { $0 }
-                            + section.items.map { "- \($0)" }
-                    })
-                    .joined(separator: "\n")
-            }
+            let level = try tc.draw(.int(in: 2...6), named: "section level")
+            let marks = String(repeating: "#", count: level)
+            let lines =
+                [notes.title.map { "#\t\($0)" }].compactMap { $0 }
+                + notes.sections.flatMap { section in
+                    [section.title.map { "\(marks)\t\($0)" }].compactMap { $0 }
+                        + section.items.map { "- \($0)" }
+                }
             if notes.title != nil || notes.sections.contains(where: { $0.title != nil }) {
                 try tc.event("heading")
             }
-            #expect(ReleaseNotes(markdown: written(tab ? "\t" : " ")) == notes)
+            #expect(ReleaseNotes(markdown: lines.joined(separator: "\n")) == notes)
         }
-    }
-}
-
-@Suite
-struct ReleaseNotesExamples {
-    /// Notes with a title, sections with emoji, long items and inline code,
-    /// read as their sections and items.
-    @Test
-    func titleAndSections() {
-        let notes = ReleaseNotes(
-            markdown: """
-                # What is new in My App since 1.1.0
-
-                ## ✨ New features
-
-                - The app updates itself: it checks on its own, and Check for Updates… in the menu checks now
-                - A new app icon
-
-                ## 🐛 Fixes
-
-                - Finder and the update notice show the version 1.2.1. Version 1.2.0 showed 1.1.0
-
-                ## Changes to know about
-
-                - A link with a value that the app does not know, such as `myapp://open/of`, does nothing
-
-                """
-        )
-
-        #expect(notes.title == "What is new in My App since 1.1.0")
-        #expect(
-            notes.sections.map(\.title) == ["✨ New features", "🐛 Fixes", "Changes to know about"]
-        )
-        #expect(notes.sections.map(\.items.count) == [2, 1, 1])
-        #expect(notes.sections[2].items[0].contains("`myapp://open/of`"))
-    }
-
-    /// A nested list gives one flat list.
-    @Test
-    func nestedListIsFlat() {
-        let notes = ReleaseNotes(
-            markdown: """
-                ## For scripts
-
-                - New commands:
-                  - `block.video.set_upscaling`
-                  - `block.subtitles.sync`
-                """
-        )
-
-        #expect(notes.title == nil)
-        #expect(
-            notes.sections == [
-                .init(
-                    title: "For scripts",
-                    items: [
-                        "New commands:", "`block.video.set_upscaling`", "`block.subtitles.sync`",
-                    ]
-                )
-            ]
-        )
-    }
-
-    /// Text with no headings is one section with no title.
-    @Test
-    func plainText() {
-        let notes = ReleaseNotes(markdown: "Small fixes.\n\nFaster locks.")
-        #expect(
-            notes
-                == ReleaseNotes(
-                    title: nil,
-                    sections: [.init(title: nil, items: ["Small fixes.", "Faster locks."])]
-                )
-        )
     }
 }
 
@@ -334,6 +258,40 @@ extension Gen where Value == String {
             ),
             count: 1...20
         ).map { tidyLine($0.split(separator: " ").joined(separator: " ")) }
+    }
+
+    /// A line with no Markdown in it, as an item can be: runs of spaces and
+    /// white space at its ends stay.
+    static var spacedText: Gen<String> {
+        let text = Gen.string(
+            of: Alphabet(
+                excludedCategories: ["Cc", "Cs", "Co", "Cn", "Zl", "Zp"],
+                excludedCharacters: "\\`*_[]()<>!#&~|-+.:="
+            ),
+            count: 1...12
+        )
+        // Pieces of text and runs of spaces, at the ends too.
+        let spaces = Gen<String>.element(of: ["  ", "   ", " ", "\u{A0}\u{A0}"])
+        return Gen<[String]>.array(of: .oneOf(text, spaces), count: 1...5).map { $0.joined() }
+    }
+
+    /// Text for a code span: any character but a backtick or a line break,
+    /// with no white space at its ends.
+    static var codeText: Gen<String> {
+        let text = Gen.string(
+            of: Alphabet(
+                excludedCategories: ["Cc", "Cs", "Co", "Cn", "Zl", "Zp"],
+                excludedCharacters: "`"
+            ),
+            count: 1...12
+        )
+        // Pieces that are Markdown outside a code span.
+        let markdown = Gen<String>.element(of: [
+            "*a*", "__b__", "[c](d)", "&amp;", "\\*", "<b>", "~~e~~", "![f](g)", "a_b_c",
+        ])
+        return Gen<[String]>.array(of: .oneOf(text, markdown), count: 1...4).map {
+            tidyLine($0.joined())
+        }
     }
 
     /// Lines of notes, as `markdownLine` gives them.

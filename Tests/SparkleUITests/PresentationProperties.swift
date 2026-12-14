@@ -259,8 +259,10 @@ struct DetailsWindowProperties {
             height: try tc.draw(side, named: "height")
         )
         let origin = CGPoint(
-            x: try tc.draw(.double(in: 0...1500), named: "x"),
-            y: try tc.draw(.double(in: 0...1000), named: "y")
+            // Screens to the left of or below the main screen have negative
+            // coordinates.
+            x: try tc.draw(.double(in: -3000...3000), named: "x"),
+            y: try tc.draw(.double(in: -3000...3000), named: "y")
         )
         let window = NSWindow(
             contentRect: CGRect(origin: origin, size: start),

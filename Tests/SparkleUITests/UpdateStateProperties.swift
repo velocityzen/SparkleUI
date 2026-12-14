@@ -11,7 +11,8 @@ struct UpdateStateProperties {
     /// on, with the version when it is known, and with the percent done,
     /// rounded down, when the progress is known. The progress is a `Double`,
     /// which is a little off for a share such as 0.29, or for 2^64 − 2 of
-    /// 2^64 − 1 bytes: the percent can be a millionth off the progress.
+    /// 2^64 − 1 bytes: the percent can be a billionth off the progress, as
+    /// `UpdateState.percent` documents.
     @Test
     func summaryNamesTheStep() throws {
         try property(
@@ -37,8 +38,8 @@ struct UpdateStateProperties {
                 try tc.event("percent")
                 let percent = try #require(Self.percent(in: summary), "\(summary)")
                 #expect((0...100).contains(percent))
-                #expect(Double(percent) <= progress * 100 + 1e-6, "\(percent)% for \(progress)")
-                #expect(progress * 100 < Double(percent + 1) + 1e-6, "\(percent)% for \(progress)")
+                #expect(Double(percent) <= progress * 100 + 1e-9, "\(percent)% for \(progress)")
+                #expect(progress * 100 < Double(percent + 1) + 1e-9, "\(percent)% for \(progress)")
             } else {
                 #expect(!summary.hasSuffix("%"))
             }
@@ -68,7 +69,8 @@ struct UpdateStateProperties {
                 .oneOf(
                     .just(0),
                     Run.lengths,
-                    .element(of: expected.map { [$0 &- 1, $0, $0 &+ 1] } ?? [0])
+                    .element(of: expected.map { [$0 &- 1, $0, $0 &+ 1] } ?? [0]),
+                    .integer(in: 0...(expected ?? 0))
                 ),
                 named: "received"
             )
@@ -93,6 +95,7 @@ struct UpdateStateProperties {
                 #expect(share == 1)
             } else {
                 try tc.event("partly done")
+                #expect(share == Double(received) / Double(expected))
             }
             let (sum, overflow) = received.addingReportingOverflow(more)
             let later = try #require(progress(overflow ? .max : sum))
@@ -136,7 +139,8 @@ struct UpdateStateProperties {
     }
 
     /// Preparing has a progress from 0 to 1, or none, whatever number the
-    /// step holds, and its summary shows it: a step that `Updates.preview`
+    /// step holds: the number held to 0...1, or none for a number that is
+    /// not a number. Its summary shows it. A step that `Updates.preview`
     /// takes from an app can hold any number.
     @Test
     func preparingProgressStaysInItsRange() throws {
@@ -154,7 +158,7 @@ struct UpdateStateProperties {
             } else {
                 if !(0...1).contains(number) { try tc.event("out of range") }
                 let progress = try #require(state.progress)
-                #expect((0...1).contains(progress))
+                #expect(progress == ((0...1).contains(number) ? number : (number < 0 ? 0 : 1)))
                 #expect(Self.percent(in: state.summary).map { (0...100).contains($0) } == true)
             }
         }
@@ -229,8 +233,8 @@ struct ErrorMessageProperties {
 }
 
 extension Run {
-    /// Any step, with the values that Sparkle can give it: progress from 0
-    /// to 1, and any byte counts.
+    /// Any step, with any values: byte counts, and progress that can be any
+    /// number, as a step from `Updates.preview` can hold.
     static let states: Gen<UpdateState> = .oneOf(
         .element(of: [.idle, .permission, .checking]),
         Hegel.zip(releases, .bool()).map { .available($0, isDownloaded: $1) },
@@ -239,7 +243,13 @@ extension Run {
         },
         Hegel.zip(
             releases,
-            .optional(.oneOf(.element(of: [0, 1, 0.5, 0.99, 0.999]), .double(in: 0...1)))
+            .optional(
+                .oneOf(
+                    .element(of: [0, 1, 0.5, 0.99, 0.999, .nan, -1, 2, .infinity, -.infinity]),
+                    .double(in: 0...1),
+                    .double()
+                )
+            )
         )
         .map { .preparing($0, progress: $1) },
         releases.map { .readyToRestart($0) },
