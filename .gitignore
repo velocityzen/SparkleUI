@@ -1,0 +1,6 @@
+.DS_Store
+xcuserdata
+# The packages that swift test fetches, and Hegel's failure database
+.build/
+.hegel/
+.swiftpm/

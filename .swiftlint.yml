@@ -1,0 +1,23 @@
+# SwiftLint's default rules, with these changes. swift-format formats the
+# code by .swift-format, so the rules that disagree with it are off.
+disabled_rules:
+  # swift-format indents the case labels of a switch.
+  - switch_case_alignment
+  # swift-format puts a comma after the last element of a multiline list.
+  - trailing_comma
+  # swift-format puts the brace after a condition of several lines on a line
+  # of its own.
+  - opening_brace
+  # swift-format puts a closure's parameters on the line after its brace when
+  # they do not fit.
+  - closure_parameter_position
+cyclomatic_complexity:
+  # A switch over the cases of an enum counts once.
+  ignores_case_statements: true
+excluded:
+  # The packages that `swift test` fetches.
+  - .build
+identifier_name:
+  # hegel-swift's documentation names a property's test case `tc`.
+  excluded:
+    - tc
