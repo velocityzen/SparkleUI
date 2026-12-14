@@ -184,6 +184,13 @@ enum MenuBarShine {
 /// The window of the details, for the steps that the user asks to see when
 /// no pill is on screen. It opens in front, because the user asked for it.
 /// Closing it hides the details: an update that waits keeps waiting.
+///
+/// The window takes the size of the details, with its top edge in place.
+/// SwiftUI reports the size after each layout, and the window changes its
+/// size after that layout ends. The window never asks SwiftUI for a size
+/// while AppKit updates its constraints: a hosting controller with the
+/// `.preferredContentSize` option did that, and on a change of step each
+/// answer asked for one more pass, until AppKit stopped the app.
 @MainActor
 final class UpdateWindow: NSObject, NSWindowDelegate {
     private weak var updates: Updates?
@@ -196,11 +203,30 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
     func show() {
         guard let updates else { return }
         if window == nil {
-            let controller = NSHostingController(rootView: UpdateDetailsView(updates: updates))
-            controller.sizingOptions = [.preferredContentSize]
-            let window = NSWindow(contentViewController: controller)
+            let details = UpdateDetailsView(updates: updates)
+            let size = NSHostingController(rootView: details).sizeThatFits(
+                in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+            )
+            let window = NSWindow(
+                contentRect: CGRect(origin: .zero, size: size),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            let view = NSHostingView(
+                rootView: details.onGeometryChange(for: CGSize.self) {
+                    $0.size
+                } action: { [weak self] size in
+                    // After this layout ends, in the next pass of the run loop.
+                    RunLoop.main.perform(inModes: [.common]) {
+                        MainActor.assumeIsolated { self?.fit(size) }
+                    }
+                }
+            )
+            // No constraints and no size from the view: `fit` sizes the window.
+            view.sizingOptions = []
+            window.contentView = view
             window.title = "Software Update"
-            window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()
@@ -208,6 +234,23 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Gives the window's content `size`, with the window's top edge in place.
+    func fit(_ size: CGSize) {
+        guard let window, size.width >= 1, size.height >= 1 else { return }
+        let content = window.contentRect(forFrameRect: window.frame)
+        guard abs(content.width - size.width) >= 1 || abs(content.height - size.height) >= 1 else {
+            return
+        }
+        let size = CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+        var frame = window.frameRect(forContentRect: CGRect(origin: content.origin, size: size))
+        frame.origin.y = window.frame.maxY - frame.height
+        if window.isVisible {
+            window.animator().setFrame(frame, display: true)
+        } else {
+            window.setFrame(frame, display: false)
+        }
     }
 
     func hide() {
