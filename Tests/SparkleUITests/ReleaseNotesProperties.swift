@@ -121,38 +121,39 @@ struct ReleaseNotesProperties {
 
 @Suite
 struct ReleaseNotesExamples {
-    /// The notes of Wool 1.2.1, shortened, read as their sections and items.
+    /// Notes with a title, sections with emoji, long items and inline code,
+    /// read as their sections and items.
     @Test
-    func wool121() {
+    func titleAndSections() {
         let notes = ReleaseNotes(
             markdown: """
-                # What is new in Wool since 1.1.0
+                # What is new in My App since 1.1.0
 
                 ## ✨ New features
 
-                - Wool updates itself: it checks for updates on its own, and Check for Updates… in the menu checks now
+                - The app updates itself: it checks on its own, and Check for Updates… in the menu checks now
                 - A new app icon
 
                 ## 🐛 Fixes
 
-                - Finder and the update notice show the version 1.2.1. Wool 1.2.0 showed 1.1.0
+                - Finder and the update notice show the version 1.2.1. Version 1.2.0 showed 1.1.0
 
                 ## Changes to know about
 
-                - A deep link with a state that Wool does not know, such as `wool://toggle-lock/of`, does nothing
+                - A link with a value that the app does not know, such as `myapp://open/of`, does nothing
 
                 """
         )
 
-        #expect(notes.title == "What is new in Wool since 1.1.0")
+        #expect(notes.title == "What is new in My App since 1.1.0")
         #expect(
             notes.sections.map(\.title) == ["✨ New features", "🐛 Fixes", "Changes to know about"]
         )
         #expect(notes.sections.map(\.items.count) == [2, 1, 1])
-        #expect(notes.sections[2].items[0].contains("`wool://toggle-lock/of`"))
+        #expect(notes.sections[2].items[0].contains("`myapp://open/of`"))
     }
 
-    /// A nested list, as in the notes of Plays, gives one flat list.
+    /// A nested list gives one flat list.
     @Test
     func nestedListIsFlat() {
         let notes = ReleaseNotes(
@@ -212,8 +213,8 @@ extension Gen where Value == String {
     static var noteText: Gen<String> {
         Gen.oneOf(
             .element(of: [
-                "Fixes", "✨ New features", "`wool://toggle-lock/of`", "- nested", "# hash",
-                "1. one", "two  spaces", "Wool's menu", "Privacy & Security → Accessibility",
+                "Fixes", "✨ New features", "`myapp://open/of`", "- nested", "# hash",
+                "1. one", "two  spaces", "the app's menu", "Settings → Privacy & Security",
             ]),
             .string(count: 1...24)
         ).map { text in

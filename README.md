@@ -26,7 +26,7 @@ import SparkleUI
 import SwiftUI
 
 @main
-struct WoolApp: App {
+struct MyApp: App {
     @State private var updates = Updates(presentation: .menuBar)
 
     var body: some Scene {
@@ -49,7 +49,7 @@ An app with a window uses the `.window` presentation:
 @State private var updates = Updates(presentation: .window)
 
 var body: some Scene {
-    Window("Archives", id: "main") {
+    Window("My App", id: "main") {
         ContentView()
             .toolbar {
                 UpdatePill(updates: updates)
@@ -73,11 +73,15 @@ The details show the release notes of the appcast item. Put the notes in the ite
 
 ```xml
 <description sparkle:format="markdown"><![CDATA[
-# What is new in Wool since 1.1.0
+# What is new in My App 1.3.0
+
+## New features
+
+- Search finds text in notes
 
 ## Fixes
 
-- The keyboard stays locked
+- The app opens faster
 ]]></description>
 ```
 
@@ -100,7 +104,7 @@ Each step of an update has a SwiftUI preview in `UpdateSimulator.swift`, with sa
 To try the steps in the app, start a Debug build of the app with the `-SparkleUISimulate` argument. Sparkle does not start, and SparkleUI plays the steps of an update:
 
 ```bash
-open Wool.app --args -SparkleUISimulate scheduled
+open "My App.app" --args -SparkleUISimulate scheduled
 ```
 
 These are the scenarios:

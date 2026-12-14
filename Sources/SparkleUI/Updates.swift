@@ -40,7 +40,7 @@ public final class Updates {
     public private(set) var shineSweep: Double?
 
     public let presentation: Presentation
-    /// The app's name, such as "Wool".
+    /// The app's name, such as "My App".
     public let appName: String
     /// The version of the app that runs, such as "1.2.0".
     public let currentVersion: String

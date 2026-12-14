@@ -206,7 +206,7 @@ public struct UpdateDetailsView: View {
         }
     }
 
-    /// "Wool 1.2.1", or "the update" when the version is not known.
+    /// "My App 1.3.0", or "the update" when the version is not known.
     private func name(_ release: UpdateRelease) -> String {
         release.version.isEmpty ? "the update" : "\(updates.appName) \(release.version)"
     }

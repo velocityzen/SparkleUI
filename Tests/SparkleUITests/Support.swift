@@ -13,7 +13,7 @@ final class Run {
     private(set) var checks = 0
 
     init(presentation: Updates.Presentation) {
-        updates = Updates(presentation: presentation, appName: "Wool", currentVersion: "1.2.0")
+        updates = Updates(presentation: presentation, appName: "My App", currentVersion: "1.2.0")
         updates.openURL = { [unowned self] in urls.append($0) }
         updates.startCheck = { [unowned self] in checks += 1 }
     }

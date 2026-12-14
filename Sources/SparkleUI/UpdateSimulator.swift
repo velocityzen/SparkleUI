@@ -14,18 +14,18 @@ extension UpdateRelease {
 
                 ## ✨ New features
 
-                - The app updates quietly: a new version shows in the menu bar, and no window opens
-                - The update window shows what is new, as sections of release notes
+                - Search finds text in notes, and in the names of their files
+                - A new app icon
 
                 ## 🔧 Improvements
 
-                - Check for Updates… shows the progress of the download
-                - Release notes keep their `code` and [links](https://sparkle-project.org)
+                - The app opens faster
+                - Export keeps `code` blocks and [links](https://sparkle-project.org)
 
                 ## 🐛 Fixes
 
-                - After you allow the app in Privacy & Security → Accessibility, its menu turns on
-                - The version in Finder is the version of the release
+                - Settings → General shows the language that you chose, after a restart
+                - The window opens on the display where it closed
                 """
         )
     )
@@ -157,7 +157,7 @@ extension Updates {
     public static func preview(
         _ state: UpdateState,
         presentation: Presentation = .window,
-        appName: String = "Wool",
+        appName: String = "My App",
         currentVersion: String = "1.2.0"
     ) -> Updates {
         let updates = Updates(
@@ -236,7 +236,7 @@ extension Updates {
 }
 
 #Preview("Up to date") {
-    UpdateDetailsView(updates: .preview(.upToDate(message: "Wool 1.2.0 is the newest version.")))
+    UpdateDetailsView(updates: .preview(.upToDate(message: "My App 1.2.0 is the newest version.")))
 }
 
 #Preview("Failed") {
