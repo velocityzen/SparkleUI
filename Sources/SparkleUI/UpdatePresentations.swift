@@ -4,8 +4,10 @@ import SwiftUI
 // MARK: - In a window
 
 /// An update in the app's window, for `Updates.Presentation.window`: a small
-/// pill that shows the step, such as "Update Available: 1.2.1". A click
-/// opens the details in a popover. It shows nothing while no update goes on.
+/// pill that shows the step, such as "Update Available: 1.2.1". At a step
+/// that needs the user, a click opens the details in a popover. During
+/// progress, the pill is a label, and its × cancels a check or a download.
+/// It shows nothing while no update goes on.
 public struct UpdatePill: View {
     let updates: Updates
 
@@ -16,40 +18,77 @@ public struct UpdatePill: View {
     public var body: some View {
         ZStack {
             if updates.state != .idle {
-                Button(action: updates.showDetails) {
-                    Label(updates.state.summary, systemImage: updates.state.symbol)
-                        .font(.callout.weight(.medium))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .foregroundStyle(updates.state.needsAttention ? Color.white : Color.primary)
-                        .background(
-                            updates.state.needsAttention
-                                ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
-                            in: .capsule
-                        )
-                        .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .help(updates.state.summary)
-                .popover(
-                    isPresented: Binding(
-                        get: { updates.isPopoverShown },
-                        set: { isShown in
-                            if !isShown {
-                                updates.detailsClosed()
+                pill
+                    .help(updates.state.summary)
+                    .popover(
+                        isPresented: Binding(
+                            get: { updates.isPopoverShown },
+                            set: { isShown in
+                                if !isShown {
+                                    updates.detailsClosed()
+                                }
                             }
-                        }
-                    ),
-                    arrowEdge: .bottom
-                ) {
-                    UpdateDetailsView(updates: updates)
-                }
+                        ),
+                        arrowEdge: .bottom
+                    ) {
+                        UpdateDetailsView(updates: updates)
+                    }
             }
         }
         .onAppear { updates.pillAppeared(true) }
         .onDisappear { updates.pillAppeared(false) }
+    }
+
+    /// During progress, a label, with a cancel button for a check or a
+    /// download. At the other steps, a button that opens the details.
+    @ViewBuilder private var pill: some View {
+        let state = updates.state
+        if state.isProgress {
+            HStack(spacing: 6) {
+                label
+                if state.canCancel {
+                    let cancel = String(
+                        localized: "Cancel",
+                        bundle: .module,
+                        comment: "A button: stops a check or a download."
+                    )
+                    Button {
+                        updates.perform(.cancel)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(cancel)
+                    .help(cancel)
+                }
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, state.canCancel ? 5 : 10)
+            .padding(.vertical, 4)
+            .background(.quaternary, in: .capsule)
+        } else {
+            Button(action: updates.showDetails) {
+                label
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .foregroundStyle(state.needsAttention ? Color.white : Color.primary)
+                    .background(
+                        state.needsAttention ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
+                        in: .capsule
+                    )
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// The step, such as "Downloading Update… 29%", with its symbol.
+    private var label: some View {
+        Label(updates.state.summary, systemImage: updates.state.symbol)
+            .font(.callout.weight(.medium))
+            .monospacedDigit()
+            .lineLimit(1)
     }
 }
 

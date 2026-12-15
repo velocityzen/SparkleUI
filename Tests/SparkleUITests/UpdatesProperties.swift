@@ -113,13 +113,14 @@ struct UpdatesProperties {
     /// An update that Sparkle finds on its own schedule opens no window and
     /// no popover. When the user asks, the details show: in the pill's
     /// popover while a pill is on screen in the window presentation, and in
-    /// the window otherwise, but for a check that the user starts while a
-    /// pill is on screen, which the pill shows, as `PillProperties` covers.
-    /// Closing them hides them, and nothing shows while no update goes on.
+    /// the window otherwise, but for progress while a pill is on screen,
+    /// which the pill shows. Closing them hides them, and nothing shows while
+    /// no update goes on. `PillProperties` reaches the popover more often,
+    /// with a pill on screen in each case.
     @Test
     func detailsShowOnlyWhenTheUserAsks() throws {
         try property(
-            reaching: ["scheduled only", "user asked", "in the popover", "in the window", "closed"]
+            reaching: ["scheduled only", "user asked", "in the window", "closed"]
         ) { tc in
             let run = Run(
                 presentation: try tc.draw(.element(of: [.window, .menuBar]), named: "presentation")
@@ -133,7 +134,12 @@ struct UpdatesProperties {
             let steps = try tc.draw(.int(in: 0...40), named: "steps")
 
             for _ in 0..<steps {
-                let event = try tc.draw(run.next(events), named: "event")
+                // A user who asks opens the details with the pill or the menu
+                // item, or closes them, as often as the step's own events come.
+                let clicks: Gen<Run.Event> = .element(of: [.showDetails, .closeDetails])
+                let next: Gen<Run.Event> =
+                    userAsks ? .oneOf(run.next(events), clicks) : run.next(events)
+                let event = try tc.draw(next, named: "event")
                 run.apply(event)
                 let updates = run.updates
 
@@ -152,9 +158,9 @@ struct UpdatesProperties {
                 }
 
                 let inPill = updates.presentation == .window && updates.pills > 0
-                var checksInPill = false
-                if inPill, case .startChecking = event { checksInPill = true }
-                if event.asks(run.updates), updates.state != .idle, !checksInPill {
+                if event.asks(run.updates), updates.state != .idle,
+                    !(inPill && updates.state.isProgress)
+                {
                     try tc.event("user asked")
                     try tc.event(inPill ? "in the popover" : "in the window")
                     #expect(

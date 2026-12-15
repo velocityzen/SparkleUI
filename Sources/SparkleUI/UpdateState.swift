@@ -94,6 +94,17 @@ public enum UpdateState: Equatable, Sendable {
         }
     }
 
+    /// Whether the user can stop the step: a check or a download.
+    var canCancel: Bool {
+        switch self {
+            case .checking, .downloading:
+                true
+            case .idle, .permission, .available, .preparing, .readyToRestart, .installing,
+                .upToDate, .failed:
+                false
+        }
+    }
+
     /// The progress of a download or of preparing, from 0 to 1, when it is
     /// known.
     public var progress: Double? {

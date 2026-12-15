@@ -4,7 +4,7 @@ SparkleUI shows [Sparkle](https://sparkle-project.org) updates in a quiet way. W
 
 An app shows an update in one of two ways, its presentation:
 
-- In a window: a small pill in the app's window shows the step of the update, such as "Update Available: 1.3.0". A click on the pill opens a popover with the release notes and the buttons.
+- In a window: a small pill in the app's window shows the step of the update, such as "Update Available: 1.3.0". A click on the pill opens a popover with the release notes and the buttons. During a check or a download, the pill has a ×, which cancels it.
 - In the menu bar: the menu bar icon turns gold. As the update arrives, a band of light crosses it three times. If the user turns on Reduce Motion in the Accessibility settings, the icon only turns gold. An item at the top of the menu opens a window with the release notes and the buttons.
 
 The idea comes from the update notice of Ghostty. Mitchell Hashimoto describes it in [Vibing a Non-Trivial Ghostty Feature](https://mitchellh.com/writing/non-trivial-vibing).
@@ -101,7 +101,7 @@ Only a request from the user opens the details:
 - The user clicks the pill, or the update item of the menu.
 - During an update, the user checks for updates again. Sparkle then brings the update to the front.
 
-While a pill is on screen, the pill shows the progress of an update: a check, a download, preparing and installing. The popover opens for a step that needs the user, such as a release that is out or a restart, and for an error. When the user installs an update, the popover closes, and the pill shows the download. A click on the pill during progress opens the popover, where the user can cancel a check or a download.
+While a pill is on screen, the pill shows the progress of an update: a check, a download, preparing and installing. The popover opens for a step that needs the user, such as a release that is out or a restart, and for an error. When the user installs an update, the popover closes, and the pill shows the download. During progress, the pill is a label, and a click on it opens nothing. For a check or a download, the pill has a ×, which cancels it. Sparkle cannot cancel preparing or installing, so the pill has no × then.
 
 An update that Sparkle finds on its own schedule only changes the pill or the icon. If the user closes the details, an update that waits keeps waiting, and the icon keeps its shine. When the user installs an update, the app restarts into it as soon as it is ready. Sparkle can also download an update on its own. That update installs at the next quit of the app. Until then, the pill or the menu offers to restart the app for it.
 
