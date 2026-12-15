@@ -46,7 +46,7 @@ struct UpdateDisplayProperties {
     private static func isUsers(_ event: Run.Event) -> Bool {
         switch event {
             case .startChecking, .showDetails, .focus, .checkForUpdates: true
-            case .found(_, _, let userInitiated): userInitiated
+            case .found(_, _, _, let userInitiated): userInitiated
             default: false
         }
     }
@@ -138,17 +138,18 @@ struct UpdateDisplayProperties {
 @MainActor
 struct UpdateAnswerProperties {
     /// Learn More answers only a release that the app cannot install: it
-    /// opens the release's page and closes the update. For a release that
-    /// the app can install, it does nothing.
+    /// opens the release's page, when it is a web page or an email address,
+    /// and closes the update. For a release that the app can install, it
+    /// does nothing.
     @Test
     func learnMoreAnswersOnlyAnInformationOnlyRelease() throws {
-        try property(reaching: ["information only", "installable"]) { tc in
+        try property(reaching: ["information only", "installable", "page not opened"]) { tc in
             let run = Run(
                 presentation: try tc.draw(.element(of: [.window, .menuBar]), named: "presentation")
             )
             let release = try tc.draw(Run.releases, named: "release")
             let isDownloaded = try tc.draw(.bool(), named: "downloaded")
-            run.apply(.found(release, isDownloaded: isDownloaded, userInitiated: false))
+            run.apply(.found(release, notes: nil, isDownloaded: isDownloaded, userInitiated: false))
             let state = run.updates.state
 
             run.apply(.perform(.learnMore))
@@ -156,7 +157,11 @@ struct UpdateAnswerProperties {
             if release.isInformationOnly {
                 try tc.event("information only")
                 #expect(run.answers.log.map(\.text) == ["dismiss"])
-                #expect(run.urls == [release.infoURL].compactMap { $0 })
+                let opens = release.infoURL.map {
+                    ["http", "https", "mailto"].contains($0.scheme?.lowercased())
+                }
+                if opens == false { try tc.event("page not opened") }
+                #expect(run.urls == (opens == true ? [release.infoURL].compactMap { $0 } : []))
                 #expect(run.updates.state == .idle)
             } else {
                 try tc.event("installable")

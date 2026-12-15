@@ -13,6 +13,7 @@ let swiftSettings: [SwiftSetting] = [.enableUpcomingFeature("NonisolatedNonsendi
 
 let package = Package(
     name: "SparkleUI",
+    defaultLocalization: "en",
     platforms: [.macOS(.v26)],
     products: [
         .library(name: "SparkleUI", targets: ["SparkleUI"])
@@ -25,6 +26,7 @@ let package = Package(
         .target(
             name: "SparkleUI",
             dependencies: [.product(name: "Sparkle", package: "Sparkle")],
+            resources: [.process("Resources")],
             swiftSettings: swiftSettings
         ),
         .testTarget(

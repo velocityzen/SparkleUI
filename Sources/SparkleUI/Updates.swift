@@ -28,16 +28,28 @@ public final class Updates {
         case menuBar
     }
 
+    /// The step of the update that goes on, or `.idle`.
     public internal(set) var state: UpdateState = .idle
+    /// Whether Sparkle can check for updates now: not while it checks, and
+    /// not when its updater did not start.
     public internal(set) var canCheckForUpdates = false
+    /// Whether Sparkle checks for updates on its own, every `checkInterval`.
     public internal(set) var automaticallyChecks = false
+    /// Whether Sparkle downloads and installs updates on its own.
     public internal(set) var automaticallyDownloads = false
     /// Whether Sparkle allows automatic downloads: only while automatic checks
     /// are on, and when the app can update itself.
     public internal(set) var allowsAutomaticDownloads = false
+    /// How often Sparkle checks for updates on its own, in seconds: a day,
+    /// unless the app sets `SUScheduledCheckInterval` in its Info.plist.
+    public internal(set) var checkInterval: TimeInterval = 86_400
+    /// Why Sparkle's updater did not start, such as a missing
+    /// `SUPublicEDKey` in the app's Info.plist, or nil. With no updater, the
+    /// app does not check for updates.
+    public private(set) var startError: (any Error)?
     /// Where a sweep of light is on the shining menu bar icon, from 0 to 1, or
     /// nil between sweeps.
-    public private(set) var shineSweep: Double?
+    public internal(set) var shineSweep: Double?
 
     public let presentation: Presentation
     /// The app's name, such as "My App".
@@ -61,11 +73,17 @@ public final class Updates {
     /// The release of the update session, for the steps after Sparkle finds
     /// it.
     @ObservationIgnored var release: UpdateRelease?
+    /// The notes of the release that is available, until `Updates` reads
+    /// them: Markdown at once, and HTML when the details show it.
+    @ObservationIgnored var unreadNotes: UnreadNotes?
     /// The pills on screen.
     @ObservationIgnored private(set) var pills = 0
-    @ObservationIgnored private var shine: Task<Void, Never>?
     /// Whether the menu bar icon shines.
-    var isShining: Bool { shine != nil }
+    @ObservationIgnored var isShining = false
+    /// The sweeps of light over the shining icon.
+    @ObservationIgnored var sweeps: Task<Void, Never>?
+    /// Whether light sweeps over the shining icon.
+    var isSweeping: Bool { sweeps != nil }
 
     @ObservationIgnored private var updater: SPUUpdater?
     @ObservationIgnored private var driver: UpdateDriver?
@@ -78,6 +96,13 @@ public final class Updates {
     @ObservationIgnored var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// Starts a check with Sparkle. Tests replace it.
     @ObservationIgnored var startCheck: () -> Void = {}
+    /// Reads release notes. Tests replace it.
+    @ObservationIgnored var readNotes: (UnreadNotes) -> ReleaseNotes? = { $0.read() }
+    /// Whether the user asks for less motion on screen, in the settings of
+    /// Accessibility. Tests replace it.
+    @ObservationIgnored var reducesMotion: () -> Bool = {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
 
     private static let logger = Logger(subsystem: "SparkleUI", category: "Updates")
 
@@ -124,6 +149,7 @@ public final class Updates {
         do {
             try updater.start()
         } catch {
+            startError = error
             Self.logger.error(
                 "Sparkle's updater did not start: \(error.localizedDescription, privacy: .public)"
             )
@@ -215,7 +241,7 @@ public final class Updates {
                     return
                 }
                 answer(.idle) {
-                    if let url = release.infoURL {
+                    if let url = release.infoURL, url.isWebOrMailLink {
                         openURL(url)
                     }
                     reply(.dismiss)
@@ -244,6 +270,7 @@ public final class Updates {
         }
     }
 
+    /// Turns automatic checks on or off, as a settings view asks.
     public func setAutomaticallyChecks(_ isOn: Bool) {
         if let updater {
             updater.automaticallyChecksForUpdates = isOn
@@ -252,6 +279,7 @@ public final class Updates {
         }
     }
 
+    /// Turns automatic downloads on or off, as a settings view asks.
     public func setAutomaticallyDownloads(_ isOn: Bool) {
         if let updater {
             updater.automaticallyDownloadsUpdates = isOn
@@ -301,7 +329,8 @@ public final class Updates {
     }
 
     /// Shows the step where the user can see it: the window or the popover
-    /// only when the user asked, and the shine while an update waits.
+    /// only when the user asked, and the shine while an update waits, with
+    /// sweeps of light unless the user asks for less motion.
     func refresh() {
         if state == .idle {
             userAsked = false
@@ -310,6 +339,8 @@ public final class Updates {
         }
 
         let wantsDetails = userAsked && state != .idle
+        // Before the details show, so that they open with the notes.
+        readUnreadNotes(includingHTML: wantsDetails)
         let inPill = presentation == .window && pills > 0
         if isPopoverShown != (wantsDetails && inPill) {
             isPopoverShown = wantsDetails && inPill
@@ -319,34 +350,7 @@ public final class Updates {
             presentWindow(isWindowShown)
         }
 
-        let shines = presentation == .menuBar && state.needsAttention
-        if shines, shine == nil {
-            startShine()
-        } else if !shines, let shine {
-            shine.cancel()
-            self.shine = nil
-            shineSweep = nil
-        }
-    }
-
-    /// Sweeps light over the menu bar icon three times. The icon keeps its
-    /// color after that, while the update waits.
-    private func startShine() {
-        // The task checks for cancellation before each change of the sweep:
-        // `refresh` can cancel it before it first runs.
-        shine = Task { [weak self] in
-            let frames = 36
-            for _ in 0..<3 {
-                for frame in 0...frames {
-                    guard !Task.isCancelled else { return }
-                    self?.shineSweep = Double(frame) / Double(frames)
-                    try? await Task.sleep(for: .milliseconds(30))
-                }
-                guard !Task.isCancelled else { return }
-                self?.shineSweep = nil
-                try? await Task.sleep(for: .milliseconds(600))
-            }
-        }
+        updateShine()
     }
 }
 

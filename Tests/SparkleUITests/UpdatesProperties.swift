@@ -102,7 +102,11 @@ struct UpdatesProperties {
         if before.pending != nil, Run.offered(before.state).contains(action) {
             #expect(run.updates.state != before.state, "\(action) did not answer \(before.state)")
         }
-        let opensPage = action == .learnMore && !new.isEmpty && before.state.release?.infoURL != nil
+        // Only a web page or an email address opens.
+        let page = before.state.release?.infoURL
+        let opensPage =
+            action == .learnMore && !new.isEmpty
+            && ["http", "https", "mailto"].contains(page?.scheme?.lowercased())
         #expect(run.urls.count == before.urls + (opensPage ? 1 : 0))
     }
 
@@ -184,6 +188,29 @@ struct UpdatesProperties {
                 let shines = run.updates.presentation == .menuBar && waits
                 if shines { try tc.event("shines") }
                 #expect(run.updates.isShining == shines)
+            }
+        }
+    }
+
+    /// Light sweeps over the icon while it shines, unless the user asks for
+    /// less motion: then the icon shines with no sweep.
+    @Test
+    func lightSweepsUnlessTheUserAsksForLessMotion() throws {
+        try property(reaching: ["sweeps", "shines with no sweep"]) { tc in
+            let run = Run(
+                presentation: try tc.draw(.element(of: [.window, .menuBar]), named: "presentation")
+            )
+            let lessMotion = try tc.draw(.bool(), named: "less motion")
+            run.updates.reducesMotion = { lessMotion }
+            let events = try run.policy(userAsks: true, tc)
+            let steps = try tc.draw(.int(in: 0...30), named: "steps")
+            for _ in 0..<steps {
+                run.apply(try tc.draw(run.next(events), named: "event"))
+                let updates = run.updates
+                if updates.isSweeping { try tc.event("sweeps") }
+                if updates.isShining, lessMotion { try tc.event("shines with no sweep") }
+                #expect(updates.isSweeping == (updates.isShining && !lessMotion))
+                #expect(!lessMotion || updates.shineSweep == nil)
             }
         }
     }

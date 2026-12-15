@@ -1,5 +1,6 @@
 import AppKit
 import Sparkle
+import os
 
 /// Sparkle's user driver: it gives each step of an update to `Updates`, in
 /// place of Sparkle's windows. It is Sparkle's updater delegate too, for an
@@ -8,6 +9,8 @@ import Sparkle
 @MainActor
 final class UpdateDriver: NSObject {
     private weak var updates: Updates?
+
+    private static let logger = Logger(subsystem: "SparkleUI", category: "Driver")
 
     init(updates: Updates) {
         self.updates = updates
@@ -24,6 +27,20 @@ final class UpdateDriver: NSObject {
             parts.removeLast()
         }
         return parts.joined(separator: " ")
+    }
+
+    /// The message of an error that says that no update is found: its
+    /// suggestion, such as "My App 1.2.0 is the newest version.", with no
+    /// white space at its ends. The title of the step says that the app is
+    /// up to date, as the description does. An error with no suggestion
+    /// gives its description.
+    static func notFoundMessage(_ error: Error) -> String {
+        let error = error as NSError
+        let suggestion = (error.localizedRecoverySuggestion ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return suggestion.isEmpty
+            ? error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+            : suggestion
     }
 }
 
@@ -50,19 +67,14 @@ extension UpdateDriver: @MainActor SPUUserDriver {
     ) {
         updates?.found(
             UpdateRelease(appcastItem),
-            isDownloaded: state.stage != .notDownloaded,
+            notes: UnreadNotes(appcastItem),
+            isDownloaded: state.stage.isDownloaded,
             userInitiated: state.userInitiated
-        ) { choice in
-            switch choice {
-                case .install: reply(.install)
-                case .dismiss: reply(.dismiss)
-                case .skip: reply(.skip)
-            }
-        }
+        ) { reply(SPUUserUpdateChoice($0)) }
     }
 
     func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {
-        if let notes = ReleaseNotes(
+        if let notes = UnreadNotes(
             data: downloadData.data,
             url: downloadData.url,
             textEncodingName: downloadData.textEncodingName,
@@ -74,14 +86,13 @@ extension UpdateDriver: @MainActor SPUUserDriver {
 
     func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {
         // The update shows without notes.
+        Self.logger.notice(
+            "The release notes did not download: \(error.localizedDescription, privacy: .public)"
+        )
     }
 
     func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
-        let error = error as NSError
-        updates?.notFound(
-            message: error.localizedRecoverySuggestion ?? error.localizedDescription,
-            acknowledgement: acknowledgement
-        )
+        updates?.notFound(message: Self.notFoundMessage(error), acknowledgement: acknowledgement)
     }
 
     func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
@@ -109,13 +120,7 @@ extension UpdateDriver: @MainActor SPUUserDriver {
     }
 
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        updates?.readyToInstall { choice in
-            switch choice {
-                case .install: reply(.install)
-                case .dismiss: reply(.dismiss)
-                case .skip: reply(.skip)
-            }
-        }
+        updates?.readyToInstall { reply(SPUUserUpdateChoice($0)) }
     }
 
     func showInstallingUpdate(
@@ -156,100 +161,58 @@ extension UpdateDriver: @MainActor SPUUpdaterDelegate {
     }
 }
 
+/// What `UpdateRelease` reads from an appcast item: SUAppcastItem, or an
+/// item of a test.
+protocol AppcastItem {
+    var displayVersionString: String { get }
+    var date: Date? { get }
+    var contentLength: UInt64 { get }
+    var isInformationOnlyUpdate: Bool { get }
+    var infoURL: URL? { get }
+    var itemDescription: String? { get }
+    var itemDescriptionFormat: String? { get }
+}
+
+extension SUAppcastItem: AppcastItem {}
+
 extension UpdateRelease {
-    init(_ item: SUAppcastItem) {
+    /// The release of an appcast item, with no notes: `UnreadNotes(item)`
+    /// gives them. A length of 0 is a size that is not known.
+    init(_ item: some AppcastItem) {
         self.init(
             version: item.displayVersionString,
             date: item.date,
             size: item.contentLength > 0 ? item.contentLength : nil,
-            notes: ReleaseNotes(item.itemDescription, format: item.itemDescriptionFormat),
             isInformationOnly: item.isInformationOnlyUpdate,
             infoURL: item.infoURL
         )
     }
 }
 
-extension ReleaseNotes {
-    /// Notes from an appcast: Markdown and plain text as they are, and HTML
-    /// as its text, with each paragraph and each item of a list an item.
-    /// Sparkle reads notes with no format as HTML. The name of a format can
-    /// be in any letter case. Nil when there is no text.
-    init?(_ text: String?, format: String?) {
-        guard let text, !text.allSatisfy(\.isWhitespace) else { return nil }
-        let notes: ReleaseNotes
-        switch format?.lowercased() {
-            case "markdown", "plain-text":
-                notes = ReleaseNotes(markdown: text)
-            default:
-                let html = try? NSAttributedString(
-                    data: Data(text.utf8),
-                    options: [
-                        .documentType: NSAttributedString.DocumentType.html,
-                        .characterEncoding: String.Encoding.utf8.rawValue,
-                    ],
-                    documentAttributes: nil
-                )
-                notes = ReleaseNotes(markdown: html.map(Self.markdown) ?? text)
-        }
-        guard notes.title != nil || !notes.sections.isEmpty else { return nil }
-        self = notes
+extension UnreadNotes {
+    /// The notes in the description of an appcast item, if it has text.
+    init?(_ item: some AppcastItem) {
+        self.init(item.itemDescription, format: item.itemDescriptionFormat)
     }
+}
 
-    /// The text of HTML notes as Markdown list items: each paragraph, and
-    /// each item of a list, is an item with its text as it is. The HTML
-    /// reader writes an item of a list as a tab, a marker and a tab, and the
-    /// marker can be any text: `•`, `◦` and `▪` for lists in lists, and a
-    /// number with no period for a numbered list. It writes `<br>` as a line
-    /// separator, and the lines of an item join with a space.
-    private static func markdown(_ html: NSAttributedString) -> String {
-        let text = html.string as NSString
-        var lines: [String] = []
-        text.enumerateSubstrings(
-            in: NSRange(location: 0, length: text.length),
-            options: .byParagraphs
-        ) { paragraph, range, _, _ in
-            guard let paragraph, range.length > 0 else { return }
-            var item = Substring(paragraph)
-            let style = html.attribute(.paragraphStyle, at: range.location, effectiveRange: nil)
-            if let style = style as? NSParagraphStyle, !style.textLists.isEmpty {
-                item = item.drop { $0 == "\t" }
-                if let tab = item.firstIndex(of: "\t"),
-                    !item[..<tab].contains(where: \.isWhitespace)
-                {
-                    item = item[item.index(after: tab)...]
-                }
-            }
-            let line = item.split(whereSeparator: \.isNewline).joined(separator: " ")
-            if !line.allSatisfy(\.isWhitespace) {
-                lines.append("- " + line)
-            }
+extension SPUUserUpdateChoice {
+    init(_ choice: UpdateChoice) {
+        switch choice {
+            case .install: self = .install
+            case .dismiss: self = .dismiss
+            case .skip: self = .skip
         }
-        return lines.joined(separator: "\n")
     }
+}
 
-    /// Notes from the page of a release's notes link: its data as text in
-    /// the page's encoding, or in UTF-8 when the page names no encoding that
-    /// the app knows. A byte order mark is not text. An HTML or XHTML page
-    /// reads as HTML, and any other page as Markdown. A MIME type can be in
-    /// any letter case. Nil when the data is not text in that encoding, or
-    /// has no text.
-    init?(data: Data, url: URL, textEncodingName: String?, mimeType: String?) {
-        let encoding = textEncodingName.flatMap { name -> String.Encoding? in
-            let encoding = CFStringConvertIANACharSetNameToEncoding(name as CFString)
-            guard encoding != kCFStringEncodingInvalidId else { return nil }
-            return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+extension SPUUserUpdateStage {
+    /// Whether Sparkle downloaded the update: at each stage after the first.
+    var isDownloaded: Bool {
+        switch self {
+            case .notDownloaded: false
+            case .downloaded, .installing: true
+            @unknown default: true
         }
-        guard var text = String(data: data, encoding: encoding ?? .utf8) else { return nil }
-        // Foundation drops the mark of UTF-8, and keeps the mark of UTF-16
-        // whose name gives the byte order.
-        if text.unicodeScalars.first == "\u{FEFF}" {
-            text.unicodeScalars.removeFirst()
-        }
-
-        let type = mimeType?.lowercased() ?? ""
-        let isHTML =
-            type.hasPrefix("text/html") || type.hasPrefix("application/xhtml+xml")
-            || ["html", "htm", "xhtml"].contains(url.pathExtension.lowercased())
-        self.init(text, format: isHTML ? "html" : "markdown")
     }
 }

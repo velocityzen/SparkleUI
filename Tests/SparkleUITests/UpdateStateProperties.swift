@@ -41,7 +41,7 @@ struct UpdateStateProperties {
                 #expect(Double(percent) <= progress * 100 + 1e-9, "\(percent)% for \(progress)")
                 #expect(progress * 100 < Double(percent + 1) + 1e-9, "\(percent)% for \(progress)")
             } else {
-                #expect(!summary.hasSuffix("%"))
+                #expect(Self.percent(in: summary) == nil)
             }
             switch state {
                 case .available(let release, _), .readyToRestart(let release):
@@ -103,9 +103,10 @@ struct UpdateStateProperties {
         }
     }
 
-    /// The percent in a summary, such as 29 in "Downloading Update… 29%".
+    /// The percent at the end of a summary, such as 29 in "Downloading
+    /// Update… 29%", as the locale of the tests writes a percent.
     static func percent(in summary: String) -> Int? {
-        summary.split(separator: " ").last.flatMap { $0.hasSuffix("%") ? Int($0.dropLast()) : nil }
+        (0...100).first { summary.hasSuffix(" " + $0.formatted(.percent)) }
     }
 
     /// The percent in the summary is the share done, in whole percent and

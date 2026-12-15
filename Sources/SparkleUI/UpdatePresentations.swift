@@ -98,15 +98,23 @@ public struct CheckForUpdatesButton: View {
     }
 
     public var body: some View {
-        Button("Check for Updates…", action: updates.checkForUpdates)
-            .disabled(!updates.canCheckForUpdates)
+        Button(
+            String(
+                localized: "Check for Updates…",
+                bundle: .module,
+                comment: "A menu item: checks for updates now."
+            ),
+            action: updates.checkForUpdates
+        )
+        .disabled(!updates.canCheckForUpdates)
     }
 }
 
 extension Updates {
     /// The app's menu bar icon, for `Presentation.menuBar`: `icon` as it is,
     /// or in gold while an update waits, with a sweep of light over it when
-    /// the update arrives. `icon` is a template image, as menu bar icons are.
+    /// the update arrives, unless the user asks for less motion. `icon` is a
+    /// template image, as menu bar icons are.
     public func menuBarIcon(_ icon: NSImage) -> Image {
         guard presentation == .menuBar, state.needsAttention else {
             return Image(nsImage: icon)
@@ -244,7 +252,11 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
             // No constraints and no size from the view: `fit` sizes the window.
             view.sizingOptions = []
             window.contentView = view
-            window.title = "Software Update"
+            window.title = String(
+                localized: "Software Update",
+                bundle: .module,
+                comment: "The title of the window with the details of an update."
+            )
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()

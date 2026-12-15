@@ -124,29 +124,49 @@ struct UpdateSessionProperties {
     }
 
     /// Each step of an update session shows the release that Sparkle found,
-    /// with the notes that arrived for it. A session that Sparkle goes on
+    /// with the notes that arrived for it: notes in Markdown at once, and
+    /// notes in HTML once the details show. A session that Sparkle goes on
     /// with from an earlier one shows a release with no version.
     @Test
     func stepsShowTheReleaseOfTheSession() throws {
-        try property(reaching: ["release shown", "notes shown", "earlier session"]) { tc in
+        try property(
+            reaching: ["release shown", "notes shown", "HTML notes shown", "earlier session"]
+        ) { tc in
             let run = Run(
                 presentation: try tc.draw(.element(of: [.window, .menuBar]), named: "presentation")
             )
             let events = try run.policy(userAsks: true, tc)
             let steps = try tc.draw(.int(in: 0...40), named: "steps")
             var release: UpdateRelease?
+            var htmlWaits = false
             for _ in 0..<steps {
                 let event = try tc.draw(run.next(events), named: "event")
                 let state = run.updates.state
                 run.apply(event)
 
                 switch event {
-                    case .found(let found, _, _), .installsOnQuit(let found):
+                    case .found(let found, let notes, _, _):
                         release = found
-                    case .notes:
-                        if case .available = state { release?.notes = Run.notes }
+                        if notes == .markdown { release?.notes = Run.notes }
+                        htmlWaits = notes == .html
+                    case .installsOnQuit(let found):
+                        release = found
+                        htmlWaits = false
+                    case .notes(let notes):
+                        guard case .available = state else { break }
+                        if notes == .markdown { release?.notes = Run.notes }
+                        htmlWaits = notes == .html
                     default:
                         break
+                }
+                if case .available = run.updates.state {
+                    if htmlWaits, run.detailsShown {
+                        try tc.event("HTML notes shown")
+                        release?.notes = Run.notes
+                        htmlWaits = false
+                    }
+                } else {
+                    htmlWaits = false
                 }
                 if run.updates.state == .idle { release = nil }
 
@@ -154,6 +174,41 @@ struct UpdateSessionProperties {
                 try tc.event(release == nil ? "earlier session" : "release shown")
                 if shown.notes != nil { try tc.event("notes shown") }
                 #expect(shown == release ?? UpdateRelease(version: ""))
+            }
+        }
+    }
+
+    /// Notes in Markdown are read as they arrive. Notes in HTML are read
+    /// only for the details, which take WebKit to read them: each read of
+    /// HTML comes in an event that leaves the details on screen, and no
+    /// notes in HTML wait while the details show.
+    @Test
+    func htmlNotesAreReadOnlyForTheDetails() throws {
+        try property(reaching: ["HTML read", "HTML waits", "Markdown read with no details"]) {
+            tc in
+            let run = Run(
+                presentation: try tc.draw(.element(of: [.window, .menuBar]), named: "presentation")
+            )
+            let events = try run.policy(userAsks: try tc.draw(.bool(), named: "user asks"), tc)
+            let steps = try tc.draw(.int(in: 0...40), named: "steps")
+            for _ in 0..<steps {
+                let before = run.reads.count
+                run.apply(try tc.draw(run.next(events), named: "event"))
+                let reads = run.reads[before...]
+
+                if reads.contains(where: \.isHTML) {
+                    try tc.event("HTML read")
+                    #expect(run.detailsShown, "HTML read with no details")
+                }
+                if reads.contains(where: { !$0.isHTML }), !run.detailsShown {
+                    try tc.event("Markdown read with no details")
+                }
+                let waiting = run.updates.unreadNotes
+                #expect(waiting?.isHTML != false, "Markdown waits")
+                if waiting != nil {
+                    try tc.event("HTML waits")
+                    #expect(!run.detailsShown, "HTML waits while the details show")
+                }
             }
         }
     }

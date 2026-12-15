@@ -32,10 +32,10 @@ public struct UpdateDetailsView: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
+                Text(updates.detailsTitle)
                     .font(.title3.weight(.semibold))
-                if let detail {
-                    Text(detail)
+                if let subtitle = updates.detailsSubtitle {
+                    Text(subtitle)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -56,7 +56,7 @@ public struct UpdateDetailsView: View {
                 ProgressView()
                     .progressViewStyle(.linear)
 
-            case .downloading(_, let received, let expected):
+            case .downloading:
                 VStack(alignment: .leading, spacing: 6) {
                     if let progress = state.progress {
                         ProgressView(value: progress)
@@ -64,7 +64,7 @@ public struct UpdateDetailsView: View {
                         ProgressView()
                             .progressViewStyle(.linear)
                     }
-                    Text(downloaded(received, of: expected))
+                    Text(state.downloadedText ?? "")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -89,15 +89,33 @@ public struct UpdateDetailsView: View {
             case .permission:
                 buttons {
                     Spacer()
-                    Button("Don't Check") { updates.perform(.denyAutomaticChecks) }
-                        .keyboardShortcut(.cancelAction)
-                    primary("Check Automatically", .allowAutomaticChecks)
+                    Button(
+                        String(
+                            localized: "Don't Check",
+                            bundle: .module,
+                            comment: "A button: the app does not check for updates on its own."
+                        )
+                    ) { updates.perform(.denyAutomaticChecks) }
+                    .keyboardShortcut(.cancelAction)
+                    primary(
+                        String(
+                            localized: "Check Automatically",
+                            bundle: .module,
+                            comment: "A button: the app checks for updates on its own."
+                        ),
+                        .allowAutomaticChecks
+                    )
                 }
 
             case .available(let release, let isDownloaded):
                 if !release.isInformationOnly, updates.allowsAutomaticDownloads {
                     Toggle(
-                        "Install updates automatically",
+                        String(
+                            localized: "Install updates automatically",
+                            bundle: .module,
+                            comment:
+                                "A checkbox: the app downloads and installs updates on its own."
+                        ),
                         isOn: Binding(
                             get: { updates.automaticallyDownloads },
                             set: { updates.setAutomaticallyDownloads($0) }
@@ -105,41 +123,103 @@ public struct UpdateDetailsView: View {
                     )
                 }
                 buttons {
-                    Button("Skip This Version") { updates.perform(.skip) }
+                    Button(
+                        String(
+                            localized: "Skip This Version",
+                            bundle: .module,
+                            comment: "A button: the app does not offer this version again."
+                        )
+                    ) { updates.perform(.skip) }
                     Spacer()
-                    Button("Later") { updates.perform(.later) }
-                        .keyboardShortcut(.cancelAction)
+                    later
                     if release.isInformationOnly {
-                        primary("Learn More", .learnMore)
+                        primary(
+                            String(
+                                localized: "Learn More",
+                                bundle: .module,
+                                comment:
+                                    "A button: opens the page of a version that the app cannot install."
+                            ),
+                            .learnMore
+                        )
+                    } else if isDownloaded {
+                        primary(
+                            String(
+                                localized: "Install and Restart",
+                                bundle: .module,
+                                comment:
+                                    "A button: installs a downloaded update, and opens the app again."
+                            ),
+                            .install
+                        )
                     } else {
-                        primary(isDownloaded ? "Install and Restart" : "Install Update", .install)
+                        primary(
+                            String(
+                                localized: "Install Update",
+                                bundle: .module,
+                                comment: "A button: downloads and installs an update."
+                            ),
+                            .install
+                        )
                     }
                 }
 
             case .checking, .downloading:
                 buttons {
                     Spacer()
-                    Button("Cancel") { updates.perform(.cancel) }
-                        .keyboardShortcut(.cancelAction)
+                    Button(
+                        String(
+                            localized: "Cancel",
+                            bundle: .module,
+                            comment: "A button: stops a check or a download."
+                        )
+                    ) { updates.perform(.cancel) }
+                    .keyboardShortcut(.cancelAction)
                 }
 
             case .readyToRestart:
                 buttons {
                     Spacer()
-                    Button("Later") { updates.perform(.later) }
-                        .keyboardShortcut(.cancelAction)
-                    primary("Restart Now", .install)
+                    later
+                    primary(
+                        String(
+                            localized: "Restart Now",
+                            bundle: .module,
+                            comment:
+                                "A button: installs an update that is ready, and opens the app again."
+                        ),
+                        .install
+                    )
                 }
 
             case .upToDate, .failed:
                 buttons {
                     Spacer()
-                    primary("OK", .dismiss)
+                    primary(
+                        String(
+                            localized: "OK",
+                            bundle: .module,
+                            comment: "A button: closes a message."
+                        ),
+                        .dismiss
+                    )
                 }
 
             case .idle, .preparing, .installing:
                 EmptyView()
         }
+    }
+
+    /// Later, which closes the details. An update keeps waiting.
+    private var later: some View {
+        Button(
+            String(
+                localized: "Later",
+                bundle: .module,
+                comment: "A button: closes an update, which keeps waiting."
+            )
+        ) { updates.perform(.later) }
+        .keyboardShortcut(.cancelAction)
     }
 
     private func buttons(@ViewBuilder _ content: () -> some View) -> some View {
@@ -154,75 +234,11 @@ public struct UpdateDetailsView: View {
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
     }
-
-    private var title: String {
-        let app = updates.appName
-        switch state {
-            case .idle:
-                return app
-            case .permission:
-                return "Check for updates automatically?"
-            case .checking:
-                return "Checking for updates…"
-            case .available(let release, _):
-                return "\(name(release)) is available"
-            case .downloading(let release, _, _):
-                return "Downloading \(name(release))…"
-            case .preparing(let release, _):
-                return "Preparing \(name(release))…"
-            case .readyToRestart(let release):
-                return "\(name(release)) is ready"
-            case .installing(let release):
-                return "Installing \(name(release))…"
-            case .upToDate:
-                return "\(app) is up to date"
-            case .failed:
-                return "The update did not work"
-        }
-    }
-
-    private var detail: String? {
-        let app = updates.appName
-        switch state {
-            case .permission:
-                return
-                    "\(app) can look for a new version once a day. It shows a new version, and opens no windows."
-            case .available(let release, _):
-                return [
-                    "You have \(updates.currentVersion)",
-                    release.date.map {
-                        "Released \($0.formatted(date: .abbreviated, time: .omitted))"
-                    },
-                    release.size.map(bytes),
-                ]
-                .compactMap { $0 }
-                .joined(separator: " · ")
-            case .readyToRestart:
-                return "It installs when \(app) quits. Restart \(app) to install it now."
-            case .upToDate(let message), .failed(let message):
-                return message
-            case .idle, .checking, .downloading, .preparing, .installing:
-                return nil
-        }
-    }
-
-    /// "My App 1.3.0", or "the update" when the version is not known.
-    private func name(_ release: UpdateRelease) -> String {
-        release.version.isEmpty ? "the update" : "\(updates.appName) \(release.version)"
-    }
-
-    private func downloaded(_ received: UInt64, of expected: UInt64?) -> String {
-        guard let expected, expected > 0 else { return bytes(received) }
-        return "\(bytes(min(received, expected))) of \(bytes(expected))"
-    }
-
-    private func bytes(_ count: UInt64) -> String {
-        Int64(clamping: count).formatted(.byteCount(style: .file))
-    }
 }
 
 /// The sections of release notes, each a heading and its items, in a box
-/// that scrolls.
+/// that scrolls. A link in the notes opens only a web page or an email
+/// address.
 public struct ReleaseNotesView: View {
     let notes: ReleaseNotes
 
@@ -241,7 +257,7 @@ public struct ReleaseNotesView: View {
                         }
                         ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text("•")
+                                Text(verbatim: "•")
                                     .foregroundStyle(.secondary)
                                 Text(Self.inlineMarkdown(item))
                                     .fixedSize(horizontal: false, vertical: true)
@@ -254,6 +270,8 @@ public struct ReleaseNotesView: View {
             .padding(14)
             .textSelection(.enabled)
         }
+        // A link opens only a web page or an email address.
+        .environment(\.openURL, OpenURLAction { $0.isWebOrMailLink ? .systemAction : .discarded })
         .frame(height: 240)
         .background(.background.secondary, in: .rect(cornerRadius: 10))
         .overlay {

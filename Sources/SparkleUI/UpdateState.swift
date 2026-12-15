@@ -5,12 +5,17 @@ public struct UpdateRelease: Equatable, Sendable {
     /// The version that users see, such as "1.2.1". It is empty when Sparkle
     /// goes on with an update that it downloaded in an earlier session.
     public var version: String
+    /// When the release came out.
     public var date: Date?
     /// The size of the download, in bytes.
     public var size: UInt64?
+    /// The release notes, which the details show for an update that is
+    /// available.
     public var notes: ReleaseNotes?
     /// A release that the app cannot install itself. Its page tells more.
     public var isInformationOnly: Bool
+    /// The page of the release, which Learn More opens for a release that
+    /// the app cannot install itself.
     public var infoURL: URL?
 
     public init(
@@ -48,9 +53,12 @@ public enum UpdateState: Equatable, Sendable {
     /// The update is ready. It installs when the app quits, or when the user
     /// restarts the app for it.
     case readyToRestart(UpdateRelease)
+    /// Sparkle installs the update, and opens the app again.
     case installing(UpdateRelease)
-    /// The user checked, and the app is up to date.
+    /// The user checked, and the app is up to date. The message says more,
+    /// such as "My App 1.2.0 is the newest version."
     case upToDate(message: String)
+    /// A check or an update failed. The message says why.
     case failed(message: String)
 
     /// The release of this step, if it has one.
@@ -103,32 +111,98 @@ public enum UpdateState: Equatable, Sendable {
     }
 
     /// A short line for the step, for a pill or a menu item, such as
-    /// "Update Available: 1.2.1".
+    /// "Update Available: 1.2.1". It shows the percent done, as the user's
+    /// locale writes a percent, when the progress is known.
     public var summary: String {
-        let percent = percent.map { " \($0)%" } ?? ""
+        let percent = percent?.formatted(.percent)
         switch self {
             case .idle:
                 return ""
             case .permission:
-                return "Check for Updates Automatically?"
+                return String(
+                    localized: "Check for Updates Automatically?",
+                    bundle: .module,
+                    comment:
+                        "A pill or a menu item: the app asks whether it can check for updates on its own."
+                )
             case .checking:
-                return "Checking for Updates…"
+                return String(
+                    localized: "Checking for Updates…",
+                    bundle: .module,
+                    comment: "A pill or a menu item while the app checks for updates."
+                )
             case .available(let release, _):
                 return release.version.isEmpty
-                    ? "Update Available" : "Update Available: \(release.version)"
+                    ? String(
+                        localized: "Update Available",
+                        bundle: .module,
+                        comment: "A pill or a menu item: an update whose version is not known."
+                    )
+                    : String(
+                        localized: "Update Available: \(release.version)",
+                        bundle: .module,
+                        comment: "A pill or a menu item: an update and its version, such as 1.3.0."
+                    )
             case .downloading:
-                return "Downloading Update…" + percent
+                return percent.map {
+                    String(
+                        localized: "Downloading Update… \($0)",
+                        bundle: .module,
+                        comment:
+                            "A pill or a menu item while an update downloads, such as: Downloading Update… 29%"
+                    )
+                }
+                    ?? String(
+                        localized: "Downloading Update…",
+                        bundle: .module,
+                        comment: "A pill or a menu item while an update downloads."
+                    )
             case .preparing:
-                return "Preparing Update…" + percent
+                return percent.map {
+                    String(
+                        localized: "Preparing Update… \($0)",
+                        bundle: .module,
+                        comment:
+                            "A pill or a menu item while the app prepares an update, such as: Preparing Update… 29%"
+                    )
+                }
+                    ?? String(
+                        localized: "Preparing Update…",
+                        bundle: .module,
+                        comment: "A pill or a menu item while the app prepares an update."
+                    )
             case .readyToRestart(let release):
                 return release.version.isEmpty
-                    ? "Restart to Update" : "Restart to Install \(release.version)"
+                    ? String(
+                        localized: "Restart to Update",
+                        bundle: .module,
+                        comment:
+                            "A pill or a menu item: an update whose version is not known is ready."
+                    )
+                    : String(
+                        localized: "Restart to Install \(release.version)",
+                        bundle: .module,
+                        comment:
+                            "A pill or a menu item: an update is ready, such as: Restart to Install 1.3.0"
+                    )
             case .installing:
-                return "Installing Update…"
+                return String(
+                    localized: "Installing Update…",
+                    bundle: .module,
+                    comment: "A pill or a menu item while an update installs."
+                )
             case .upToDate:
-                return "No Updates Available"
+                return String(
+                    localized: "No Updates Available",
+                    bundle: .module,
+                    comment: "A pill or a menu item: the app has the newest version."
+                )
             case .failed:
-                return "Update Failed"
+                return String(
+                    localized: "Update Failed",
+                    bundle: .module,
+                    comment: "A pill or a menu item: a check or an update failed."
+                )
         }
     }
 

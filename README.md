@@ -5,13 +5,15 @@ SparkleUI shows [Sparkle](https://sparkle-project.org) updates in a quiet way. W
 An app shows an update in one of two ways, its presentation:
 
 - In a window: a small pill in the app's window shows the step of the update, such as "Update Available: 1.3.0". A click on the pill opens a popover with the release notes and the buttons.
-- In the menu bar: the menu bar icon turns gold. As the update arrives, a band of light crosses it three times. An item at the top of the menu opens a window with the release notes and the buttons.
+- In the menu bar: the menu bar icon turns gold. As the update arrives, a band of light crosses it three times. If the user turns on Reduce Motion in the Accessibility settings, the icon only turns gold. An item at the top of the menu opens a window with the release notes and the buttons.
 
 The idea comes from the update notice of Ghostty. Mitchell Hashimoto describes it in [Vibing a Non-Trivial Ghostty Feature](https://mitchellh.com/writing/non-trivial-vibing).
 
 ## Requirements
 
 SparkleUI needs macOS 26 and Sparkle 2.10.1 or later. The app's Info.plist must have the `SUFeedURL` and `SUPublicEDKey` keys of Sparkle.
+
+If Sparkle's updater does not start, for example because `SUPublicEDKey` is missing, the app cannot check for updates. `Updates.startError` then holds Sparkle's error, and the log of the `SparkleUI` subsystem shows it.
 
 ## Add SparkleUI to an app
 
@@ -65,7 +67,7 @@ var body: some Scene {
 
 Sometimes no pill is on the screen, for example after the user closes the window. Then the details that the user asks for open in a window of their own.
 
-`Updates` also has the settings of Sparkle for a settings view: `automaticallyChecks`, `automaticallyDownloads` and `allowsAutomaticDownloads`, with `setAutomaticallyChecks(_:)` and `setAutomaticallyDownloads(_:)`.
+`Updates` also has the settings of Sparkle for a settings view: `automaticallyChecks`, `automaticallyDownloads` and `allowsAutomaticDownloads`, with `setAutomaticallyChecks(_:)` and `setAutomaticallyDownloads(_:)`. `checkInterval` is the time between automatic checks, in seconds. It is a day unless the app sets `SUScheduledCheckInterval` in its Info.plist. The question about automatic checks names this interval, for example "every day".
 
 ## Release notes
 
@@ -85,7 +87,11 @@ The details show the release notes of the appcast item. Put the notes in the ite
 ]]></description>
 ```
 
-SparkleUI reads a `#` title, `##` sections and their list items. Each item keeps its inline Markdown, such as `code` and links. The reader accepts other Markdown too, because the notes come from the internet. Notes in HTML show as their text.
+SparkleUI reads a `#` title, `##` sections and their list items. Each item keeps its inline Markdown, such as `code` and links. The reader accepts other Markdown too, because the notes come from the internet.
+
+Notes in HTML show as their text, without images. SparkleUI reads HTML only when the user opens the details, because the HTML reader of macOS uses WebKit on the main thread. The first page that it reads takes about a third of a second.
+
+A link in the notes opens only a web page (`http` or `https`) or an email address (`mailto`). The same rule applies to the page that Learn More opens. The notes come from the feed, and another link could open a file or an app.
 
 ## When the details open
 
@@ -96,6 +102,10 @@ Only a request from the user opens the details:
 - During an update, the user checks for updates again. Sparkle then brings the update to the front.
 
 An update that Sparkle finds on its own schedule only changes the pill or the icon. If the user closes the details, an update that waits keeps waiting, and the icon keeps its shine. When the user installs an update, the app restarts into it as soon as it is ready. Sparkle can also download an update on its own. That update installs at the next quit of the app. Until then, the pill or the menu offers to restart the app for it.
+
+## Languages
+
+The words of the views are in `Sources/SparkleUI/Resources/Localizable.xcstrings`, a String Catalog. The catalog has English only. To add a language, open the package in Xcode, add the language to the catalog, and translate each string. Each string has a comment that tells the translator where the string shows.
 
 ## Try the views
 
@@ -131,3 +141,21 @@ The properties drive `Updates` with Sparkle's calls and the user's actions in an
 - Each answer that Sparkle waits for comes at most once.
 - An action answers only its own step.
 - Only a request from the user opens the details.
+- The menu bar icon shines only while an update or a question waits. No light sweeps over it if the user turns on Reduce Motion.
+- A download shows the bytes that Sparkle reports, and its percent is the share done, rounded down.
+- Each step shows the release of its session, with the notes that arrived for it. Notes in HTML are read only when the details show.
+- Release notes in Markdown, plain text and HTML read as their items, from an appcast or from a page in any encoding. Images in HTML are not text.
+- A link opens only a web page or an email address.
+- The title and the text of the details name the app, the version and what is known about the release.
+- The details window takes the size of its content, with its top edge in place.
+- `UpdateDriver` gives the user's answers to Sparkle in Sparkle's types, and never sends the Mac's system profile.
+
+GitHub Actions runs the linters and the tests on each push and pull request. On CI, hegel-swift uses the same inputs on each run. For a deeper run with new inputs:
+
+```bash
+HEGEL_TEST_CASES=10000 swift test
+```
+
+## License
+
+SparkleUI is available under the MIT license. See [LICENSE](LICENSE).

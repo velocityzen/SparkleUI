@@ -1,3 +1,4 @@
+import Foundation
 import HegelTesting
 import Testing
 
@@ -27,6 +28,40 @@ struct ReleaseNotesViewProperties {
                 try tc.event("Markdown in code")
             }
             #expect(String(ReleaseNotesView.inlineMarkdown("`\(code)`").characters) == code)
+        }
+    }
+
+    /// A link in the notes, or the page of a release, opens only when it is
+    /// a web page or an email address: its scheme is http, https or mailto,
+    /// in any letter case.
+    @Test
+    func onlyWebAndMailLinksOpen() throws {
+        try property(reaching: ["opens", "does not open"]) { tc in
+            let scheme = try tc.draw(
+                .oneOf(
+                    .element(of: [
+                        "http", "https", "mailto", "file", "javascript", "ftp", "x-other-app",
+                        "data", "ssh", "httpx", "mail", "web+http",
+                    ]),
+                    .string(of: .characters("abcdefghijklmnopqrstuvwxyz"), count: 1...8)
+                ),
+                named: "scheme"
+            )
+            let spelling = try tc.draw(
+                .element(of: [scheme, scheme.uppercased(), scheme.capitalized]),
+                named: "spelling"
+            )
+            let rest = try tc.draw(
+                .element(of: [
+                    "//example.com/notes", "support@example.com", "///Applications/Other.app",
+                    "alert(1)", "",
+                ]),
+                named: "rest"
+            )
+            let url = try #require(URL(string: "\(spelling):\(rest)"))
+            let opens = ["http", "https", "mailto"].contains(scheme)
+            try tc.event(opens ? "opens" : "does not open")
+            #expect(url.isWebOrMailLink == opens)
         }
     }
 }

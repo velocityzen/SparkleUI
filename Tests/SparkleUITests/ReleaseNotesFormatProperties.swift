@@ -9,7 +9,9 @@ import Testing
 @MainActor
 struct HTMLReleaseNotesProperties {
     /// A list reads the same items in HTML as in Markdown, also when it is
-    /// numbered and when it has lists in its items, down to three levels.
+    /// numbered, when it has lists in its items, down to three levels, and
+    /// when it has images, which are not text: before, in and after the
+    /// text of its items.
     @Test
     func htmlListsReadAsTheirMarkdown() throws {
         try property(
@@ -36,10 +38,12 @@ struct HTMLReleaseNotesProperties {
                     )
                 ],
             ],
-            reaching: ["numbered", "list in a list", "three levels"]
+            reaching: ["numbered", "list in a list", "three levels", "image", "image in the text"]
         ) { tc in
             let list = try tc.draw(.htmlList, named: "list")
             if list.isNumbered { try tc.event("numbered") }
+            if list.hasImages { try tc.event("image") }
+            if list.hasImageInText { try tc.event("image in the text") }
             if list.items.contains(where: { !$0.items.isEmpty }) { try tc.event("list in a list") }
             if list.items.contains(where: { $0.items.contains { !$0.items.isEmpty } }) {
                 try tc.event("three levels")
@@ -76,12 +80,12 @@ struct HTMLReleaseNotesProperties {
             let url = try #require(URL(string: "https://example.com/1.3.0/\(path)"))
 
             #expect(
-                ReleaseNotes(
+                UnreadNotes(
                     data: Data(text.utf8),
                     url: url,
                     textEncodingName: "utf-8",
                     mimeType: mimeType
-                ) == ReleaseNotes(text, format: isHTML ? "html" : "markdown")
+                ) == UnreadNotes(text, format: isHTML ? "html" : "markdown")
             )
         }
     }
@@ -233,7 +237,8 @@ struct AppcastReleaseNotesProperties {
 struct PageReleaseNotesProperties {
     /// A page's notes are its text, read in the encoding that the page
     /// names, or in UTF-8 when it names none that the app knows. A byte
-    /// order mark is not text, in any Unicode encoding.
+    /// order mark is not text, in any Unicode encoding. A page with no text
+    /// gives no notes.
     @Test
     func pageNotesReadInTheirEncoding() throws {
         try property(reaching: ["named encoding", "UTF-8 by default", "byte order mark"]) { tc in
@@ -265,13 +270,12 @@ struct PageReleaseNotesProperties {
             )
 
             #expect(
-                ReleaseNotes(
+                UnreadNotes(
                     data: data,
                     url: Self.url,
                     textEncodingName: name,
                     mimeType: "text/plain"
-                )
-                    == ReleaseNotes(markdown: text).orNone
+                ) == UnreadNotes(text, format: "markdown")
             )
         }
     }
@@ -294,7 +298,7 @@ struct PageReleaseNotesProperties {
             )
             let data = Data(before.utf8) + Data(bytes) + Data(after.utf8)
             #expect(
-                ReleaseNotes(data: data, url: Self.url, textEncodingName: name, mimeType: nil)
+                UnreadNotes(data: data, url: Self.url, textEncodingName: name, mimeType: nil)
                     == nil
             )
         }
@@ -310,74 +314,4 @@ struct PageReleaseNotesProperties {
         ("macintosh", .macOSRoman), (nil, .utf8), ("no-such-charset", .utf8), ("", .utf8),
         ("utf-32", .utf32), ("utf-32le", .utf32LittleEndian), ("utf-32be", .utf32BigEndian),
     ]
-}
-
-/// A list in release notes, with lists in some of its items, written as HTML
-/// and as Markdown.
-struct NotesList: Sendable {
-    struct Item: Sendable {
-        var text: String
-        var items: [Item]
-    }
-
-    var isNumbered: Bool
-    var items: [Item]
-
-    var html: String {
-        func escaped(_ text: String) -> String {
-            text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(
-                ">",
-                with: "&gt;"
-            )
-        }
-        func list(_ items: [Item], tag: String) -> String {
-            let entries = items.map { item in
-                "<li>" + escaped(item.text)
-                    + (item.items.isEmpty ? "" : list(item.items, tag: "ul")) + "</li>"
-            }
-            return "<\(tag)>\(entries.joined())</\(tag)>"
-        }
-        return list(items, tag: isNumbered ? "ol" : "ul")
-    }
-
-    var markdown: String {
-        func lines(_ items: [Item], depth: Int) -> [String] {
-            items.flatMap { item in
-                ["\(String(repeating: "  ", count: depth))- \(item.text)"]
-                    + lines(item.items, depth: depth + 1)
-            }
-        }
-        return items.enumerated()
-            .flatMap { index, item in
-                ["\(isNumbered ? "\(index + 1)." : "-") \(item.text)"] + lines(item.items, depth: 1)
-            }
-            .joined(separator: "\n")
-    }
-}
-
-extension Gen where Value == NotesList {
-    static var htmlList: Gen<NotesList> {
-        Gen<Bool>.bool(probability: 0.3).zip(.array(of: .notesItem(levels: 3), count: 1...5)) {
-            NotesList(isNumbered: $0, items: $1)
-        }
-    }
-}
-
-extension Gen where Value == NotesList.Item {
-    /// An item of a list, with a list in it in some cases: `levels` levels
-    /// of lists at most, with this item's list as the first.
-    static func notesItem(levels: Int) -> Gen<NotesList.Item> {
-        let items: Gen<[NotesList.Item]> =
-            levels > 1
-            ? .oneOf(.just([]), .array(of: notesItem(levels: levels - 1), count: 1...3)) : .just([])
-        return Gen<String>.plainText.zip(items) { NotesList.Item(text: $0, items: $1) }
-    }
-}
-
-extension ReleaseNotes {
-    /// The notes, or nil when they have no title and no section, as the
-    /// notes from an appcast or a page are.
-    var orNone: ReleaseNotes? {
-        title != nil || !sections.isEmpty ? self : nil
-    }
 }

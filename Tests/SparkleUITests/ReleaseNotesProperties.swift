@@ -249,12 +249,14 @@ extension Gen where Value == String {
     }
 
     /// A line with no Markdown and no line break in it, and no white space
-    /// at its ends. A run of spaces is one space, as HTML shows it.
+    /// at its ends. A run of spaces is one space, as HTML shows it. It has
+    /// no U+FFFC, which stands for an image in the text that the HTML
+    /// reader writes.
     static var plainText: Gen<String> {
         Gen.string(
             of: Alphabet(
                 excludedCategories: ["Cc", "Cs", "Co", "Cn", "Zl", "Zp"],
-                excludedCharacters: "\\`*_[]()<>!#&~|-+.:="
+                excludedCharacters: "\\`*_[]()<>!#&~|-+.:=\u{FFFC}"
             ),
             count: 1...20
         ).map { tidyLine($0.split(separator: " ").joined(separator: " ")) }

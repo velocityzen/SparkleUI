@@ -13,6 +13,8 @@ final class Run {
     private(set) var checks = 0
     /// The calls that open the details window, true, and close it, false.
     private(set) var windowCalls: [Bool] = []
+    /// The notes that `Updates` read, in turn.
+    private(set) var reads: [UnreadNotes] = []
     /// The events that Sparkle sends from inside its replies, one for each
     /// answer that `Updates` gives, as Sparkle can.
     var callbacks: [Event] = []
@@ -22,14 +24,39 @@ final class Run {
         updates.openURL = { [unowned self] in urls.append($0) }
         updates.startCheck = { [unowned self] in checks += 1 }
         updates.presentWindow = { [unowned self] in windowCalls.append($0) }
+        // The same in each run, whatever the Mac's settings.
+        updates.reducesMotion = { false }
+        updates.readNotes = { [unowned self] in
+            reads.append($0)
+            return Self.notes
+        }
+    }
+
+    /// Whether the details show, in the pill's popover or in the window.
+    var detailsShown: Bool {
+        updates.isPopoverShown || updates.isWindowShown
+    }
+
+    /// Release notes as they arrive: Markdown, which `Updates` reads at
+    /// once, or HTML, which waits for the details.
+    enum Notes: CaseIterable, CustomStringConvertible {
+        case markdown
+        case html
+
+        var unread: UnreadNotes {
+            // The text has text, so the notes are not nil.
+            UnreadNotes("- Fixes", format: self == .html ? "html" : "markdown")!
+        }
+
+        var description: String { self == .html ? "HTML" : "Markdown" }
     }
 
     /// A call from Sparkle, or an action of the user.
     enum Event: CustomStringConvertible {
         case permission
         case startChecking
-        case found(UpdateRelease, isDownloaded: Bool, userInitiated: Bool)
-        case notes
+        case found(UpdateRelease, notes: Notes?, isDownloaded: Bool, userInitiated: Bool)
+        case notes(Notes)
         case notFound
         case failed
         case downloadStarted
@@ -52,15 +79,16 @@ final class Run {
 
         var description: String {
             switch self {
-                case .found(let release, let isDownloaded, let userInitiated):
+                case .found(let release, let notes, let isDownloaded, let userInitiated):
                     "found(\(release.version.isEmpty ? "no version" : release.version)"
-                        + "\(release.isInformationOnly ? ", information only" : ""), downloaded: \(isDownloaded)"
+                        + "\(release.isInformationOnly ? ", information only" : "")"
+                        + "\(notes.map { ", notes in \($0)" } ?? ""), downloaded: \(isDownloaded)"
                         + ", user: \(userInitiated))"
                 case .installsOnQuit(let release):
                     "installsOnQuit(\(release.version))"
                 case .permission: "permission"
                 case .startChecking: "startChecking"
-                case .notes: "notes"
+                case .notes(let notes): "notes(\(notes))"
                 case .notFound: "notFound"
                 case .failed: "failed"
                 case .downloadStarted: "downloadStarted"
@@ -88,7 +116,7 @@ final class Run {
             switch self {
                 case .startChecking, .showDetails, .focus:
                     true
-                case .found(_, _, let userInitiated):
+                case .found(_, _, _, let userInitiated):
                     userInitiated
                 case .checkForUpdates:
                     if case .readyToRestart = updates.state { true } else { false }
@@ -144,8 +172,8 @@ final class Run {
             return
         }
         switch event {
-            case .notes:
-                updates.notesArrived(Self.notes)
+            case .notes(let notes):
+                updates.notesArrived(notes.unread)
             case .downloadExpected(let length):
                 updates.downloadExpected(length)
             case .downloadReceived(let length):
@@ -191,10 +219,13 @@ final class Run {
                 updates.askPermission { record($0 ? "true" : "false") }
             case .startChecking:
                 updates.startChecking { record("cancel") }
-            case .found(let release, let isDownloaded, let userInitiated):
-                updates.found(release, isDownloaded: isDownloaded, userInitiated: userInitiated) {
-                    record("\($0)")
-                }
+            case .found(let release, let notes, let isDownloaded, let userInitiated):
+                updates.found(
+                    release,
+                    notes: notes?.unread,
+                    isDownloaded: isDownloaded,
+                    userInitiated: userInitiated
+                ) { record("\($0)") }
             case .notFound:
                 updates.notFound(message: "Up to date") { record("ack") }
             case .failed:
@@ -266,103 +297,6 @@ final class Run {
             default:
                 false
         }
-    }
-}
-
-// MARK: - Generators
-
-extension Run {
-    /// The calls that Sparkle makes after `state` when the update goes on.
-    /// With `userAsks` false, none that comes from a check that the user
-    /// started. Failures and the end of a session come from the other events.
-    static func sparkleNext(_ state: UpdateState, userAsks: Bool) -> [Gen<Event>] {
-        let found = Hegel.zip(releases, .bool()).map { release, isDownloaded in
-            Event.found(release, isDownloaded: isDownloaded, userInitiated: false)
-        }
-        switch state {
-            case .idle:
-                return [.just(.permission), releases.map { .installsOnQuit($0) }, found]
-                    + (userAsks ? [.just(.startChecking)] : [])
-            case .checking:
-                let foundByUser = Hegel.zip(releases, .bool()).map { release, isDownloaded in
-                    Event.found(release, isDownloaded: isDownloaded, userInitiated: userAsks)
-                }
-                return [.just(.notFound), .just(.failed), foundByUser]
-            case .available:
-                // Sparkle waits for the user, and sends notes from a link.
-                return [.just(.notes)]
-            case .downloading:
-                return [
-                    .just(.downloadStarted), lengths.map { .downloadExpected($0) },
-                    lengths.map { .downloadReceived($0) }, .just(.preparingStarted),
-                ]
-            case .preparing:
-                return [
-                    Gen<Double>.double(in: 0...1).map { .preparingProgress($0) },
-                    .just(.readyToInstall),
-                ]
-            case .readyToRestart:
-                return [
-                    .just(.installing(terminated: true)), .just(.installing(terminated: false)),
-                    .just(.dismissed),
-                ]
-            case .installing:
-                return [.just(.installed), .just(.dismissed)]
-            case .permission, .upToDate, .failed:
-                return [.just(.dismissed)]
-        }
-    }
-
-    static let releases: Gen<UpdateRelease> = Hegel.zip(
-        .element(of: ["1.3.0", "2.0", ""]),
-        .bool(probability: 0.35),
-        .optional(.element(of: ["https://example.com/release"]))
-    )
-    .map { version, isInformationOnly, url in
-        UpdateRelease(
-            version: version,
-            isInformationOnly: isInformationOnly,
-            infoURL: url.flatMap(URL.init)
-        )
-    }
-
-    static let lengths: Gen<UInt64> = .oneOf(
-        .element(of: [0, 1, .max, .max - 1]),
-        .integer(in: 0...10_000_000)
-    )
-
-    /// The notes that arrive from a release's notes link.
-    static let notes = ReleaseNotes(markdown: "- Fixes")
-
-    /// A generator for each kind of event. With `userAsks` false, none that
-    /// the user makes to see an update.
-    static func kinds(userAsks: Bool) -> [Gen<Event>] {
-        let simple: [Event] = [
-            .permission, .notes, .notFound, .failed, .downloadStarted, .preparingStarted,
-            .readyToInstall, .installing(terminated: true), .installing(terminated: false),
-            .installed, .dismissed, .pillAppears, .pillDisappears, .closeDetails,
-        ]
-
-        var kinds: [Gen<Event>] = simple.map { .just($0) }
-        kinds += [
-            Hegel.zip(releases, .bool()).map { .found($0, isDownloaded: $1, userInitiated: false) },
-            releases.map { .installsOnQuit($0) },
-            lengths.map { .downloadExpected($0) },
-            lengths.map { .downloadReceived($0) },
-            Gen<Double>.oneOf(.element(of: [.nan, -1, 2]), .double(in: 0...1)).map {
-                .preparingProgress($0)
-            },
-            Gen<UpdateAction>.element(of: UpdateAction.allCases).map { .perform($0) },
-        ]
-        if userAsks {
-            kinds += [Event.startChecking, .focus, .checkForUpdates, .showDetails].map { .just($0) }
-            kinds.append(
-                Hegel.zip(releases, .bool()).map {
-                    .found($0, isDownloaded: $1, userInitiated: true)
-                }
-            )
-        }
-        return kinds
     }
 }
 

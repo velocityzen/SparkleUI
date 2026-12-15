@@ -12,8 +12,11 @@ extension Updates {
         move(to: .checking, pending: .cancel(cancel))
     }
 
+    /// Sparkle found `release`, with `notes` from its appcast item, which
+    /// show in place of the release's own notes.
     func found(
         _ release: UpdateRelease,
+        notes: UnreadNotes? = nil,
         isDownloaded: Bool,
         userInitiated: Bool,
         reply: @escaping (UpdateChoice) -> Void
@@ -22,15 +25,15 @@ extension Updates {
             userAsked = true
         }
         userChoseInstall = false
+        unreadNotes = notes
         move(to: .available(release, isDownloaded: isDownloaded), pending: .choice(reply))
     }
 
     /// Release notes that Sparkle downloaded from the release's notes link.
-    func notesArrived(_ notes: ReleaseNotes) {
-        guard case .available(var release, let isDownloaded) = state else { return }
-        release.notes = notes
-        self.release = release
-        state = .available(release, isDownloaded: isDownloaded)
+    func notesArrived(_ notes: UnreadNotes) {
+        guard case .available = state else { return }
+        unreadNotes = notes
+        refresh()
     }
 
     func notFound(message: String, acknowledgement: @escaping () -> Void) {
@@ -99,5 +102,22 @@ extension Updates {
     /// Sparkle ended the update session.
     func dismissed() {
         move(to: .idle, pending: nil)
+    }
+
+    /// Gives the release that is available its notes that arrived: notes in
+    /// HTML only with `includingHTML`. Notes for a step that is not
+    /// available are dropped.
+    func readUnreadNotes(includingHTML: Bool) {
+        guard let notes = unreadNotes else { return }
+        guard case .available(var release, let isDownloaded) = state else {
+            unreadNotes = nil
+            return
+        }
+        guard includingHTML || !notes.isHTML else { return }
+        unreadNotes = nil
+        guard let read = readNotes(notes) else { return }
+        release.notes = read
+        self.release = release
+        state = .available(release, isDownloaded: isDownloaded)
     }
 }

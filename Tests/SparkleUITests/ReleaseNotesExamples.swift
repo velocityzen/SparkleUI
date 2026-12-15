@@ -74,4 +74,21 @@ struct ReleaseNotesExamples {
                 )
         )
     }
+
+    /// An image in HTML notes is not text: an image alone gives no item, and
+    /// an image between two words leaves one space between them.
+    @Test(arguments: [
+        ("<ul><li>One</li></ul><img src=\"x.png\">", ["One"]),
+        ("<p>Fixes <img src=\"x.png\"> the crash</p>", ["Fixes the crash"]),
+        ("<p>Fixes<img src=\"x.png\">the crash</p>", ["Fixes the crash"]),
+        ("<p><img src=\"x.png\"></p><p>Fixes</p>", ["Fixes"]),
+        ("<p>New <img src=\"a.png\"> <img src=\"b.png\"> icons</p>", ["New icons"]),
+    ])
+    @MainActor
+    func htmlImagesAreNotText(html: String, items: [String]) {
+        #expect(
+            ReleaseNotes(html, format: "html")
+                == ReleaseNotes(title: nil, sections: [.init(title: nil, items: items)])
+        )
+    }
 }
