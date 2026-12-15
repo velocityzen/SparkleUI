@@ -71,11 +71,8 @@
     "Downloading the update…" : {
       "comment" : "The title of the details while an update whose version is not known downloads."
     },
-    "Install Update" : {
-      "comment" : "A button: downloads and installs an update."
-    },
     "Install and Restart" : {
-      "comment" : "A button: installs a downloaded update, and opens the app again."
+      "comment" : "A button: downloads an update if it must, installs it, and opens the app again."
     },
     "Install updates automatically" : {
       "comment" : "A checkbox: the app downloads and installs updates on its own."

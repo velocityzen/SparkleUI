@@ -101,6 +101,8 @@ Only a request from the user opens the details:
 - The user clicks the pill, or the update item of the menu.
 - During an update, the user checks for updates again. Sparkle then brings the update to the front.
 
+While a pill is on screen, the pill shows the progress of an update: a check, a download, preparing and installing. The popover opens for a step that needs the user, such as a release that is out or a restart, and for an error. When the user installs an update, the popover closes, and the pill shows the download. A click on the pill during progress opens the popover, where the user can cancel a check or a download.
+
 An update that Sparkle finds on its own schedule only changes the pill or the icon. If the user closes the details, an update that waits keeps waiting, and the icon keeps its shine. When the user installs an update, the app restarts into it as soon as it is ready. Sparkle can also download an update on its own. That update installs at the next quit of the app. Until then, the pill or the menu offers to restart the app for it.
 
 ## Languages

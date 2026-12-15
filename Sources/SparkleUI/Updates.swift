@@ -19,8 +19,10 @@ public final class Updates {
     /// Where the app shows an update.
     public enum Presentation: Sendable {
         /// The app's window shows `UpdatePill`, and the details open in its
-        /// popover. While no pill is on screen, the details that the user
-        /// asks for open in a window of their own.
+        /// popover. Progress, such as a check or a download, shows in the
+        /// pill, and the popover opens for a step that needs the user, such
+        /// as a release that is out. While no pill is on screen, the details
+        /// that the user asks for open in a window of their own.
         case window
         /// The menu bar icon from `menuBarIcon(_:)` shines while an update
         /// waits, and `UpdateMenuItems` in the menu opens the details in a
@@ -67,6 +69,11 @@ public final class Updates {
     /// Whether the user asked for this update session: with Check for
     /// Updates…, or by opening the details.
     @ObservationIgnored var userAsked = false
+    /// Whether the user opened the details during the progress that goes
+    /// on: with a click on the pill or on the menu item, or with a check
+    /// while an update goes on. Until then, a pill shows the progress, such
+    /// as a check or a download, without its popover.
+    @ObservationIgnored private(set) var detailsOpened = false
     /// Whether the user chose to install the release that is available, so
     /// the app restarts into it once it is ready.
     @ObservationIgnored var userChoseInstall = false
@@ -187,6 +194,7 @@ public final class Updates {
     public func showDetails() {
         guard state != .idle else { return }
         userAsked = true
+        detailsOpened = true
         refresh()
     }
 
@@ -260,6 +268,7 @@ public final class Updates {
     /// shine.
     func detailsClosed() {
         userAsked = false
+        detailsOpened = false
         switch state {
             case .checking:
                 perform(.cancel)
@@ -314,6 +323,11 @@ public final class Updates {
     }
 
     func move(to state: UpdateState, pending: Pending?) {
+        // Progress that starts, such as the download that Install starts,
+        // shows in a pill until the user opens it.
+        if state.isProgress, !self.state.isProgress {
+            detailsOpened = false
+        }
         self.state = state
         self.pending = pending
         if let release = state.release {
@@ -334,14 +348,19 @@ public final class Updates {
     func refresh() {
         if state == .idle {
             userAsked = false
+            detailsOpened = false
             userChoseInstall = false
             release = nil
         }
 
-        let wantsDetails = userAsked && state != .idle
+        let inPill = presentation == .window && pills > 0
+        // The pill shows progress, such as a check or a download, until the
+        // user opens its popover. The popover opens for a step that needs
+        // the user, such as a release that is out.
+        let progressInPill = inPill && state.isProgress && !detailsOpened
+        let wantsDetails = userAsked && state != .idle && !progressInPill
         // Before the details show, so that they open with the notes.
         readUnreadNotes(includingHTML: wantsDetails)
-        let inPill = presentation == .window && pills > 0
         if isPopoverShown != (wantsDetails && inPill) {
             isPopoverShown = wantsDetails && inPill
         }

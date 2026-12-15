@@ -113,8 +113,9 @@ struct UpdatesProperties {
     /// An update that Sparkle finds on its own schedule opens no window and
     /// no popover. When the user asks, the details show: in the pill's
     /// popover while a pill is on screen in the window presentation, and in
-    /// the window otherwise. Closing them hides them, and nothing shows while
-    /// no update goes on.
+    /// the window otherwise, but for a check that the user starts while a
+    /// pill is on screen, which the pill shows, as `PillProperties` covers.
+    /// Closing them hides them, and nothing shows while no update goes on.
     @Test
     func detailsShowOnlyWhenTheUserAsks() throws {
         try property(
@@ -150,9 +151,11 @@ struct UpdatesProperties {
                     )
                 }
 
-                if event.asks(run.updates), updates.state != .idle {
+                let inPill = updates.presentation == .window && updates.pills > 0
+                var checksInPill = false
+                if inPill, case .startChecking = event { checksInPill = true }
+                if event.asks(run.updates), updates.state != .idle, !checksInPill {
                     try tc.event("user asked")
-                    let inPill = updates.presentation == .window && updates.pills > 0
                     try tc.event(inPill ? "in the popover" : "in the window")
                     #expect(
                         inPill ? updates.isPopoverShown : updates.isWindowShown,

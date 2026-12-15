@@ -83,6 +83,17 @@ public enum UpdateState: Equatable, Sendable {
         }
     }
 
+    /// Whether the step is work that goes on with no question for the user:
+    /// a check, a download, preparing, or installing.
+    var isProgress: Bool {
+        switch self {
+            case .checking, .downloading, .preparing, .installing:
+                true
+            case .idle, .permission, .available, .readyToRestart, .upToDate, .failed:
+                false
+        }
+    }
+
     /// The progress of a download or of preparing, from 0 to 1, when it is
     /// known.
     public var progress: Double? {

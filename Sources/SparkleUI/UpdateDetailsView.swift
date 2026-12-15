@@ -107,7 +107,7 @@ public struct UpdateDetailsView: View {
                     )
                 }
 
-            case .available(let release, let isDownloaded):
+            case .available(let release, _):
                 if !release.isInformationOnly, updates.allowsAutomaticDownloads {
                     Toggle(
                         String(
@@ -142,22 +142,13 @@ public struct UpdateDetailsView: View {
                             ),
                             .learnMore
                         )
-                    } else if isDownloaded {
+                    } else {
                         primary(
                             String(
                                 localized: "Install and Restart",
                                 bundle: .module,
                                 comment:
-                                    "A button: installs a downloaded update, and opens the app again."
-                            ),
-                            .install
-                        )
-                    } else {
-                        primary(
-                            String(
-                                localized: "Install Update",
-                                bundle: .module,
-                                comment: "A button: downloads and installs an update."
+                                    "A button: downloads an update if it must, installs it, and opens the app again."
                             ),
                             .install
                         )
