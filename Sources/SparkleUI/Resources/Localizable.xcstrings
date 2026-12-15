@@ -161,96 +161,60 @@
       "comment" : "The version of the app that runs, under the title of an update."
     },
     "every %lld days" : {
-      "comment" : "How often the app checks for updates, in days.",
+      "comment" : "How often the app checks for updates, in days. The number is 2 or more.",
       "localizations" : {
         "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every day"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every %lld days"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "every %lld days"
           }
         }
       }
     },
     "every %lld hours" : {
-      "comment" : "How often the app checks for updates, in hours.",
+      "comment" : "How often the app checks for updates, in hours. The number is 2 or more.",
       "localizations" : {
         "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every hour"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every %lld hours"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "every %lld hours"
           }
         }
       }
     },
     "every %lld minutes" : {
-      "comment" : "How often the app checks for updates, in minutes.",
+      "comment" : "How often the app checks for updates, in minutes. The number is 2 or more.",
       "localizations" : {
         "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every minute"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every %lld minutes"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "every %lld minutes"
           }
         }
       }
     },
     "every %lld weeks" : {
-      "comment" : "How often the app checks for updates, in weeks.",
+      "comment" : "How often the app checks for updates, in weeks. The number is 2 or more.",
       "localizations" : {
         "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every week"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "every %lld weeks"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "every %lld weeks"
           }
         }
       }
+    },
+    "every day" : {
+      "comment" : "How often the app checks for updates: once a day."
+    },
+    "every hour" : {
+      "comment" : "How often the app checks for updates: once an hour."
+    },
+    "every minute" : {
+      "comment" : "How often the app checks for updates: once a minute."
+    },
+    "every week" : {
+      "comment" : "How often the app checks for updates: once a week."
     }
   },
   "version" : "1.0"

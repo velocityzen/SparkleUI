@@ -107,6 +107,8 @@ An update that Sparkle finds on its own schedule only changes the pill or the ic
 
 The words of the views are in `Sources/SparkleUI/Resources/Localizable.xcstrings`, a String Catalog. The catalog has English only. To add a language, open the package in Xcode, add the language to the catalog, and translate each string. Each string has a comment that tells the translator where the string shows.
 
+Xcode compiles the catalog when it builds the app. SwiftPM's native build system copies the catalog without compiling it, so the views then show the English text of each key.
+
 ## Try the views
 
 Each step of an update has a SwiftUI preview in `UpdateSimulator.swift`, with sample release notes.

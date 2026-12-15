@@ -178,30 +178,87 @@ extension Updates {
         let minutes =
             interval.isNaN
             ? 1440 : Int(min(max((interval / 60).rounded(), 1), Double(Int32.max)))
-        if minutes.isMultiple(of: 10_080) {
-            return String(
-                localized: "every \(minutes / 10_080) weeks",
-                bundle: .module,
-                comment: "How often the app checks for updates, in weeks."
-            )
-        } else if minutes.isMultiple(of: 1440) {
-            return String(
-                localized: "every \(minutes / 1440) days",
-                bundle: .module,
-                comment: "How often the app checks for updates, in days."
-            )
-        } else if minutes.isMultiple(of: 60) {
-            return String(
-                localized: "every \(minutes / 60) hours",
-                bundle: .module,
-                comment: "How often the app checks for updates, in hours."
-            )
-        } else {
-            return String(
-                localized: "every \(minutes) minutes",
-                bundle: .module,
-                comment: "How often the app checks for updates, in minutes."
-            )
+        let (count, unit): (Int, FrequencyUnit) =
+            if minutes.isMultiple(of: 10_080) {
+                (minutes / 10_080, .week)
+            } else if minutes.isMultiple(of: 1440) {
+                (minutes / 1440, .day)
+            } else if minutes.isMultiple(of: 60) {
+                (minutes / 60, .hour)
+            } else {
+                (minutes, .minute)
+            }
+        // A count of 1 has a string of its own, with no number. SwiftPM's
+        // native build system copies the String Catalog without compiling
+        // it. Each string is then its key, with no plural forms.
+        return count == 1 ? once(unit) : every(count, unit)
+    }
+
+    private enum FrequencyUnit {
+        case week, day, hour, minute
+    }
+
+    /// "every week", "every day", "every hour" or "every minute".
+    private static func once(_ unit: FrequencyUnit) -> String {
+        switch unit {
+            case .week:
+                String(
+                    localized: "every week",
+                    bundle: .module,
+                    comment: "How often the app checks for updates: once a week."
+                )
+            case .day:
+                String(
+                    localized: "every day",
+                    bundle: .module,
+                    comment: "How often the app checks for updates: once a day."
+                )
+            case .hour:
+                String(
+                    localized: "every hour",
+                    bundle: .module,
+                    comment: "How often the app checks for updates: once an hour."
+                )
+            case .minute:
+                String(
+                    localized: "every minute",
+                    bundle: .module,
+                    comment: "How often the app checks for updates: once a minute."
+                )
+        }
+    }
+
+    /// "every 2 weeks", "every 3 days" and so on, for a count of 2 or more.
+    private static func every(_ count: Int, _ unit: FrequencyUnit) -> String {
+        switch unit {
+            case .week:
+                String(
+                    localized: "every \(count) weeks",
+                    bundle: .module,
+                    comment:
+                        "How often the app checks for updates, in weeks. The number is 2 or more."
+                )
+            case .day:
+                String(
+                    localized: "every \(count) days",
+                    bundle: .module,
+                    comment:
+                        "How often the app checks for updates, in days. The number is 2 or more."
+                )
+            case .hour:
+                String(
+                    localized: "every \(count) hours",
+                    bundle: .module,
+                    comment:
+                        "How often the app checks for updates, in hours. The number is 2 or more."
+                )
+            case .minute:
+                String(
+                    localized: "every \(count) minutes",
+                    bundle: .module,
+                    comment:
+                        "How often the app checks for updates, in minutes. The number is 2 or more."
+                )
         }
     }
 }
