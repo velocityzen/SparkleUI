@@ -35,8 +35,10 @@ public struct ReleaseNotes: Equatable, Sendable {
         var title: String?
         var sections: [Section] = []
 
-        for rawLine in markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        {
+        for rawLine in markdown.split(
+            omittingEmptySubsequences: false,
+            whereSeparator: \.isNewline
+        ) {
             let line = rawLine.trimmingWhitespace()
             guard !line.isEmpty, !line.isBareMarker else { continue }
 
